@@ -1,0 +1,36 @@
+# Go builds the server, Node builds the page and runs the mock and the tests.
+[tools]
+go = "1.27.5"
+node = "24.24.0"
+
+[tasks.setup]
+description = "Install the page's packages from the lockfile"
+run = "npm ci"
+
+[tasks.build]
+description = "Build the page and the server with the page inside"
+run = ["node scripts/build.ts", "go build -trimpath -ldflags='-s -w' -o bin/needle-web-player ./server"]
+
+[tasks.test]
+description = "Types, unit tests of the page, tests of the server"
+run = ["npx --no-install tsc --noEmit", "node --test 'web/test/*.test.ts' 'mock/*.test.ts'", "go vet ./...", "go test ./..."]
+
+[tasks.mock]
+description = "The pretend Navidrome on 127.0.0.1:4599, user demo, password demo"
+run = "node mock/mock.ts"
+
+[tasks.demo]
+description = "Build, then run the player on 127.0.0.1:4598 against the mock"
+run = "node scripts/demo.ts"
+
+[tasks.browser]
+description = "Fetch the pinned headless Chromium for the checks"
+run = "npx --no-install playwright install --only-shell chromium"
+
+[tasks.check]
+description = "Drive the built player in a headless browser"
+run = "node scripts/check.ts"
+
+[tasks.shots]
+description = "Take the pictures in shots/"
+run = "node scripts/shots.ts"
