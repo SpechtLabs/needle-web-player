@@ -21,6 +21,9 @@ import (
 //go:embed all:dist
 var dist embed.FS
 
+// version is set by the release build.
+var version = "dev"
+
 func main() {
 	health := flag.Bool("health", false, "ask the running server whether it's well, for the container's health check")
 	flag.Parse()
@@ -34,8 +37,9 @@ func main() {
 	}
 
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	header := os.Getenv("USER_HEADER")
 	upstream, err := upstreamURL(os.Getenv("NAVIDROME_URL"))
-	if err != nil {
+	if err != nil && header == "" {
 		log.Error(err.Error())
 		os.Exit(2)
 	}
@@ -47,7 +51,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:    listen,
-		Handler: newHandler(upstream, files, log),
+		Handler: newHandler(upstream, header, files, log),
 		// No limit on writing: a paused song may keep its connection for hours.
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
@@ -55,7 +59,6 @@ func main() {
 		MaxHeaderBytes:    32 << 10,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	go func() {
 		<-ctx.Done()
 		// Songs that are still being sent don't hold up the end for long.
@@ -65,8 +68,10 @@ func main() {
 			_ = srv.Close()
 		}
 	}()
-	log.Info("listening", "address", listen)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	log.Info("listening", "address", listen, "version", version, "straight", header != "")
+	err = srv.ListenAndServe()
+	stop()
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Error(err.Error())
 		os.Exit(1)
 	}
@@ -100,7 +105,7 @@ func checkHealth(listen string) int {
 	if err != nil {
 		return 1
 	}
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 	if r.StatusCode != http.StatusOK {
 		return 1
 	}

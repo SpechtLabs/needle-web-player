@@ -9,9 +9,9 @@ const sizes: Record<string, [number, number, boolean, number]> = { phone: [390, 
 const only = process.argv.slice(2)
 const wants = (n: string) => !only.length || only.some((o) => n.includes(o))
 
-/** BROWSER=webkit takes the engine of Safari instead. */
+/** BROWSER=webkit takes the engine of Safari instead, and CHROMIUM a Chromium that's installed already. */
 export const isWebKit = process.env.BROWSER === 'webkit'
-export const launch = () => (isWebKit ? webkit.launch() : chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] }))
+export const launch = () => (isWebKit ? webkit.launch() : chromium.launch({ executablePath: process.env.CHROMIUM, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] }))
 
 export async function visit(b: Browser, url: string, size: string, dark: boolean, more: object = {}): Promise<Page> {
   const [width, height, touch, scale] = sizes[size]!

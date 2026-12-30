@@ -1,0 +1,144 @@
+name: CI
+
+# Everything a pull request runs. go.yaml is a workflow of its own, which
+# release.yaml calls too: it gates every release.
+#
+# Renovate merges its own pull requests once "CI passed" is green, so whatever
+# an update could break has to be checked here. The check needs every job
+# below, and runs on every pull request: a workflow-level path filter would
+# leave a docs-only pull request without it. The changes job decides instead
+# which parts run.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request supersedes its run in flight.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
+  # mise itself, pinned; go.yaml explains why.
+  # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
+  MISE_VERSION: 2026.12.21
+
+jobs:
+  # Which parts a pull request needs. The filter excludes rather than lists, so
+  # a new source directory runs everything by default. A manual run always runs
+  # everything.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - name: List the pull request's files
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          code=false
+          if [ -z "$PR" ]; then
+            code=true
+          else
+            while IFS= read -r file; do
+              case "$file" in
+                *.md | LICENSE) ;;
+                *) code=true ;;
+              esac
+            done < <(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Runs the code parts: $code"
+
+  go:
+    name: Server
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/go.yaml
+
+  page:
+    name: Page
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up mise
+        uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: go node
+
+      - name: Install the packages
+        run: mise run setup
+
+      - name: Check types and run the unit tests
+        run: mise run page:test
+
+      - name: Install Chromium and what it needs
+        run: mise exec -- npx --no-install playwright install --with-deps --only-shell chromium
+
+      - name: Drive the player in Chromium
+        run: mise run check
+
+  # Builds the image from source and starts it the way it's meant to run. This
+  # is what notices a node or Go image that doesn't work any more.
+  image:
+    name: Image
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up mise
+        uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: node
+
+      - name: Build the image
+        run: docker build -t needle-web-player .
+
+      - name: Start it next to the mock
+        run: ./scripts/smoke-test.sh needle-web-player
+
+  # The one check that has to be green before anything merges. A new job only
+  # has to be added to needs here. It passes when every job passed or wasn't
+  # needed: a failed or cancelled job fails it, and so does a failed changes
+  # job, which would otherwise skip everything.
+  passed:
+    name: CI passed
+    if: always()
+    needs: [changes, go, page, image]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check every job's result
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          failed=$(echo "$RESULTS" | jq -r '[to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key] | join(", ")')
+          if [ "$(echo "$RESULTS" | jq -r '.changes.result')" != "success" ]; then
+            echo "::error::The changes job didn't succeed, so nothing was checked"
+            exit 1
+          fi
+          if [ -n "$failed" ]; then
+            echo "::error::Failed or cancelled: $failed"
+            exit 1
+          fi

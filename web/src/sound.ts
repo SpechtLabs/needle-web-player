@@ -1,5 +1,6 @@
 // Which stream to ask for, and what may be said about it.
 import type { Song } from './library.ts'
+import { rest } from './rest.ts'
 
 export type Quality = 'original' | 'opus192' | 'opus96'
 export interface Stream { song: string; format: 'raw' | 'opus' | 'mp3'; kbps: number; why: '' | 'browser' | 'choice' | 'failed' }
@@ -31,9 +32,12 @@ export function choose(s: Song, quality: Quality, can: CanPlay, refused = false)
   return { song: s.id, format, kbps: format === 'mp3' && kbps < 128 ? 128 : kbps, why: refused ? 'failed' : plays ? 'choice' : 'browser' }
 }
 
-export const address = (s: Stream, from = 0) =>
-  s.format === 'raw' ? `rest/stream?id=${encodeURIComponent(s.song)}&format=raw`
-    : `rest/stream?id=${encodeURIComponent(s.song)}&format=${s.format}&maxBitRate=${s.kbps}${from > 0 ? `&timeOffset=${Math.floor(from)}` : ''}`
+export function address(s: Stream, from = 0): string {
+  const q = new URLSearchParams({ id: s.song, format: s.format })
+  if (s.format !== 'raw') q.set('maxBitRate', String(s.kbps))
+  if (s.format !== 'raw' && from > 0) q.set('timeOffset', String(Math.floor(from)))
+  return rest('stream', q)
+}
 
 export function formatName(s: Song): string {
   if (isAppleLossless(s)) return 'Apple Lossless'

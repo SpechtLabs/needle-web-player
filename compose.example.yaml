@@ -5,8 +5,7 @@ services:
     volumes: ["./data:/data", "/path/to/music:/music:ro"]
     restart: unless-stopped
   needle:
-    build: .
-    image: needle-web-player
+    image: ghcr.io/spechtlabs/needle-web-player:latest
     environment:
       NAVIDROME_URL: http://navidrome:4533
     ports: ["127.0.0.1:8080:8080"]

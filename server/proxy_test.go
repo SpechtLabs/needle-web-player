@@ -49,7 +49,7 @@ func setUp(t *testing.T) *bench {
 		t.Fatal(err)
 	}
 	files := fstest.MapFS{"index.html": {Data: []byte("page")}, "assets/a.js": {Data: []byte("js")}, "assets/a.js.gz": {Data: []byte("gz")}}
-	b.h = newHandler(u, files, slog.New(slog.NewTextHandler(&b.log, nil)))
+	b.h = newHandler(u, "", files, slog.New(slog.NewTextHandler(&b.log, nil)))
 	return b
 }
 
@@ -278,5 +278,32 @@ func TestUpstreamAddress(t *testing.T) {
 		if _, err := upstreamURL(s); err == nil {
 			t.Errorf("%q was accepted", s)
 		}
+	}
+}
+
+func TestBehindAProxyThatSignsPeopleIn(t *testing.T) {
+	b := setUp(t)
+	b.h = newHandler(nil, "Tailscale-User-Login", fstest.MapFS{"index.html": {Data: []byte("page")}}, slog.New(slog.NewTextHandler(&b.log, nil)))
+
+	r := httptest.NewRequest(http.MethodGet, "/session", nil)
+	r.Header.Set("Tailscale-User-Login", "ada@example.com")
+	if got := strings.TrimSpace(b.do(r).Body.String()); got != `{"straight":true,"user":"ada@example.com"}` {
+		t.Errorf("got %s", got)
+	}
+	// Without the header it's nobody, whatever a cookie says.
+	if got := strings.TrimSpace(b.do(signedIn(httptest.NewRequest(http.MethodGet, "/session", nil))).Body.String()); got != `{"straight":true,"user":""}` {
+		t.Errorf("got %s", got)
+	}
+	if w := b.do(httptest.NewRequest(http.MethodGet, "/", nil)); w.Code != http.StatusOK || w.Body.String() != "page" {
+		t.Errorf("the page: %d %q", w.Code, w.Body.String())
+	}
+	if w := b.do(signedIn(httptest.NewRequest(http.MethodGet, "/rest/ping", nil))); w.Code != http.StatusBadGateway {
+		t.Errorf("a call that belongs to Navidrome: %d", w.Code)
+	}
+	if w := b.do(post("/session", `{"u":"demo"}`)); w.Code < 400 {
+		t.Errorf("signing in: %d", w.Code)
+	}
+	if len(b.calls) != 0 {
+		t.Errorf("%d calls went out", len(b.calls))
 	}
 }

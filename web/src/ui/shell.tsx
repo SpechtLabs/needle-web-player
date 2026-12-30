@@ -3,6 +3,7 @@ import * as M from '../model.ts'
 import { at, href, pageKey, showsPlayer, type Page } from '../route.ts'
 import { count } from '../say.ts'
 import { signIn } from '../api.ts'
+import { isStraight } from '../rest.ts'
 import { DragLayer, zone } from './drag.tsx'
 import { Bars, Icon, type IconName } from './icons.tsx'
 import { hitsBeside, Results } from './line.tsx'
@@ -72,7 +73,7 @@ export function App() {
   // A link that's gone with its page would leave the keyboard nowhere.
   useEffect(() => { if (document.activeElement === document.body) page.current?.focus({ preventScroll: true }) }, [at.value])
   if (s === 'starting') return null
-  if (s === 'signedOut') return <SignIn />
+  if (s === 'signedOut') return isStraight() ? <Stranger /> : <SignIn />
   if (s === 'reading') return <div class="reading"><h1>Reading your library</h1><p role="status">{M.isOffline.value ? "Navidrome doesn't answer. Trying again in a few seconds." : M.progress.value ? count(M.progress.value, 'song') : 'One moment.'}</p></div>
   const typing = isTouch.value && sh !== 'wide' && isTyping.value, covered = showsPlayer.value
   return <>
@@ -89,6 +90,14 @@ export function App() {
   </>
 }
 
+/** The proxy signs people in, so there's nothing to type here. */
+function Stranger() {
+  return <main class="sign-in"><form>
+    <h1>needle</h1><p class="meta">Navidrome doesn't know you.</p>
+    <p class="error" role="alert">Your sign-in comes from the proxy in front of this page, and either it named nobody or Navidrome has no account for the name.</p>
+    <a class="button main" href="app/">Open Navidrome</a>
+  </form></main>
+}
 function SignIn() {
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
   const go = async (e: SubmitEvent) => {

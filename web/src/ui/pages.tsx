@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { byName, type Album, type Artist, type Song } from '../library.ts'
 import * as M from '../model.ts'
 import { upcoming, type Entry } from '../queue.ts'
+import { isStraight } from '../rest.ts'
 import { at, href, open, pageKey, replace, type Page } from '../route.ts'
 import { count, length, sum } from '../say.ts'
 import type { Quality } from '../sound.ts'
@@ -278,7 +279,7 @@ export function Settings() {
       <label class="choice" key={v}><input type="radio" name="quality" checked={M.quality.value === v} onChange={() => { M.quality.value = v; M.say('Counts from the next song on') }} /><span><b>{name}</b><small>{note}</small></span></label>)}</fieldset></section>
     <section><h2>Server</h2><dl><dt>Signed in as</dt><dd>{M.user.value}</dd><dt>Library</dt><dd>{count(lib.songs.length, 'song')}, {count(lib.albums.length, 'album')}</dd><dt>State</dt><dd>{M.isOffline.value ? "Can't be reached" : M.waiting.value ? `${count(M.waiting.value, 'playlist')} still to send` : 'Connected'}</dd></dl>
       <p class="meta">needle writes playlists on the server and nothing else. What you played stays in this browser.</p>
-      <div class="buttons"><Button onClick={() => void M.leave()}>Sign out</Button></div></section>
+      <div class="buttons">{isStraight() ? <a class="button" href="app/">Open Navidrome</a> : <Button onClick={() => void M.leave()}>Sign out</Button>}</div></section>
     {shape.value !== 'phone' && <section><h2>Keys</h2><dl class="keys">{keys.map(([k, what]) => <Fragment key={k}><dt><kbd>{k}</kbd></dt><dd>{what}</dd></Fragment>)}</dl></section>}
   </Scroll>
 }
