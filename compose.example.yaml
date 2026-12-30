@@ -1,0 +1,17 @@
+# Next to Navidrome. Only this port needs to be reachable; Navidrome can stay inside.
+services:
+  navidrome:
+    image: deluan/navidrome:latest
+    volumes: ["./data:/data", "/path/to/music:/music:ro"]
+    restart: unless-stopped
+  needle:
+    build: .
+    image: needle-web-player
+    environment:
+      NAVIDROME_URL: http://navidrome:4533
+    ports: ["127.0.0.1:8080:8080"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: [navidrome]
+    restart: unless-stopped

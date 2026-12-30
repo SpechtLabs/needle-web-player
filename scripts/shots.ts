@@ -1,13 +1,17 @@
 // Pictures of every page, from a phone to a wide screen, light and dark.
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { chromium, type Browser, type Page } from 'playwright'
+import { chromium, webkit, type Browser, type Page } from 'playwright'
 import { startDemo } from './demo.ts'
 
 const out = join(import.meta.dirname, '../shots')
 const sizes: Record<string, [number, number, boolean, number]> = { phone: [390, 844, true, 2], tablet: [834, 1194, true, 1.5], laptop: [1280, 800, false, 1.5], wide: [1920, 1080, false, 1] }
 const only = process.argv.slice(2)
 const wants = (n: string) => !only.length || only.some((o) => n.includes(o))
+
+/** BROWSER=webkit takes the engine of Safari instead. */
+export const isWebKit = process.env.BROWSER === 'webkit'
+export const launch = () => (isWebKit ? webkit.launch() : chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] }))
 
 export async function visit(b: Browser, url: string, size: string, dark: boolean, more: object = {}): Promise<Page> {
   const [width, height, touch, scale] = sizes[size]!
@@ -26,14 +30,14 @@ export const settle = async (p: Page) => { await p.waitForTimeout(200); await p.
 
 if (import.meta.main) {
   await mkdir(out, { recursive: true })
-  const d = await startDemo(), b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] })
+  const d = await startDemo(), b = await launch()
   try {
     for (const size of Object.keys(sizes)) for (const dark of [false, true]) {
       const name = (n: string) => `${size}-${n}${dark ? '-dark' : ''}`
       const all = ['1home', '2list', '3typing', '4player', '5queue', '6search', '7songs', '8albums', '9album', 'artists', 'artist', 'menu', 'settings', 'new', 'playlists']
       if (!all.some((n) => wants(name(n)))) continue
       const p = await visit(b, d.url, size, dark)
-      const shot = async (n: string) => { if (!wants(name(n))) return; await settle(p); await p.screenshot({ path: join(out, `${name(n)}.png`) }) }
+      const shot = async (n: string) => { if (!wants(name(n))) return; await settle(p); await p.screenshot({ path: join(out, `${isWebKit ? 'webkit-' : ''}${name(n)}.png`) }) }
       const type = async (t: string) => { await p.locator('.line input').click(); await p.keyboard.type(t, { delay: 15 }) }
       await go(p, '/playlist/pl-1')
       await p.locator('.body .row-main').nth(5).click()

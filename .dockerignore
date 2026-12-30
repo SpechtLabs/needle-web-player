@@ -1,0 +1,9 @@
+*
+!package.json
+!package-lock.json
+!go.mod
+!web
+!server
+!scripts/build.ts
+server/dist
+web/test

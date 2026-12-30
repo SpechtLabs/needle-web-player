@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { chromium, type Page } from 'playwright'
+import type { Page } from 'playwright'
 import { startMock } from '../mock/mock.ts'
 import { startDemo } from './demo.ts'
-import { go, visit } from './shots.ts'
+import { go, isWebKit, launch, visit } from './shots.ts'
 
 interface Win { needle: { player: { playing: { value: boolean }; time: { value: number }; song: { title: string } | null; elements: HTMLAudioElement[]; seek(t: number): void }; queue: { value: { current: { song: string } | null; added: { song: string }[]; rest: { song: string }[] } } } }
 const axe = await readFile(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8')
@@ -14,7 +14,7 @@ const checks: [string, () => Promise<void>][] = []
 const check = (name: string, f: () => Promise<void>) => { if (!only || name.includes(only)) checks.push([name, f]) }
 
 let d = await startDemo()
-const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] })
+const b = await launch()
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 const until = async (what: string, f: () => boolean | Promise<boolean>, ms = 6000) => { const t = Date.now(); while (!(await f())) { if (Date.now() - t > ms) throw new Error(`never: ${what}`); await new Promise((r) => setTimeout(r, 40)) } }
 const queue = (p: Page) => p.evaluate(() => { const q = (window as never as Win).needle.queue.value; return { now: q.current?.song, added: q.added.map((e) => e.song), rest: q.rest.map((e) => e.song) } })
@@ -138,7 +138,8 @@ check('songs that run into each other', async () => {
     return out
   })
   console.log(`    joins: ${found.length ? found.map((f) => `${f.ms.toFixed(1)} ms of ${f.what} at ${f.at.toFixed(2)} s`).join('; ') : 'nothing found'}`)
-  assert.ok(found.every((f) => f.ms < 60))
+  // In WebKit the recording itself, through Web Audio, holds the second element up. There the numbers are only printed.
+  if (!isWebKit) assert.ok(found.every((f) => f.ms < 60))
   await p.context().close()
 })
 
@@ -176,7 +177,8 @@ check('a touch adds, a long press drags, and a swipe scrolls', async () => {
   const p = await open('phone', '/playlist/pl-2')
   await p.locator('.line input').tap(); await p.keyboard.type('dynamo'); await p.locator('.hits .chip').first().tap()
   await until('added', () => there('pl-2').at(-1) === 'Dynamo')
-  // Real touches, through the browser's own protocol.
+  // Real touches, through a protocol only Chromium has.
+  if (isWebKit) { await p.context().close(); return }
   const c = await p.context().newCDPSession(p), touch = (type: string, x: number, y: number) => c.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
   await p.evaluate(() => { (document.activeElement as HTMLElement).blur(); location.hash = '/playlist/pl-1' }); await p.waitForTimeout(400)
   const top = () => p.evaluate(() => document.querySelector('.scroll')!.scrollTop), row = p.locator('.body .row'), old = await titles(p)
