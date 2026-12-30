@@ -56,6 +56,7 @@ dockers_v2:
       "org.opencontainers.image.source": https://github.com/SpechtLabs/needle-web-player
       "org.opencontainers.image.version": "{{ .Version }}"
       "org.opencontainers.image.revision": "{{ .FullCommit }}"
+      "org.opencontainers.image.licenses": Apache-2.0
 
 # release-please writes the changelog and creates the GitHub release; GoReleaser
 # only attaches the artifacts to it.
