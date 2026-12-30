@@ -77,3 +77,7 @@ cosign verify ghcr.io/spechtlabs/needle-web-player:latest \
 - esbuild for bundling, TypeScript for checking.
 
 The covers, names and tones in `mock/` are invented. Headings use Archivo Narrow (SIL Open Font License) where the system has no condensed font.
+
+## License
+
+[Apache 2.0](LICENSE)
