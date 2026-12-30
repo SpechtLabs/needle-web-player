@@ -62,12 +62,15 @@ const (
 
 type handler struct {
 	upstream *url.URL
-	client   *http.Client
-	log      *slog.Logger
+	// userHeader is where the proxy in front says who's asking. If it's set, that proxy also sends /rest to
+	// Navidrome, which checks the same header itself. The name is only for the page to show.
+	userHeader string
+	client     *http.Client
+	log        *slog.Logger
 }
 
-func newHandler(upstream *url.URL, files fs.FS, log *slog.Logger) http.Handler {
-	h := &handler{upstream: upstream, log: log, client: &http.Client{
+func newHandler(upstream *url.URL, userHeader string, files fs.FS, log *slog.Logger) http.Handler {
+	h := &handler{upstream: upstream, userHeader: userHeader, log: log, client: &http.Client{
 		Transport: &http.Transport{
 			DialContext: (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
 			// The page's own Accept-Encoding goes through, so nothing is unpacked and packed again here.
@@ -84,9 +87,13 @@ func newHandler(upstream *url.URL, files fs.FS, log *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
 	mux.HandleFunc("GET /session", h.whoAmI)
-	mux.HandleFunc("POST /session", h.signIn)
-	mux.HandleFunc("DELETE /session", h.signOut)
-	mux.HandleFunc("/rest/", h.rest)
+	if userHeader == "" {
+		mux.HandleFunc("POST /session", h.signIn)
+		mux.HandleFunc("DELETE /session", h.signOut)
+		mux.HandleFunc("/rest/", h.rest)
+	} else {
+		mux.HandleFunc("/rest/", h.misrouted)
+	}
 	mux.Handle("/", newStatic(files))
 	return h.logged(guarded(mux))
 }
@@ -170,8 +177,18 @@ func cookie(r *http.Request, value string, age int) *http.Cookie {
 
 func (h *handler) whoAmI(w http.ResponseWriter, r *http.Request) {
 	// Nobody is an answer too.
+	if h.userHeader != "" {
+		answer(w, map[string]any{"user": r.Header.Get(h.userHeader), "straight": true})
+		return
+	}
 	s, _ := readSession(r)
 	answer(w, map[string]string{"user": s.User})
+}
+
+// misrouted answers calls that the proxy in front should have sent to Navidrome.
+func (h *handler) misrouted(w http.ResponseWriter, r *http.Request) {
+	h.log.Warn("the proxy in front has to send /rest to Navidrome", "path", r.URL.Path)
+	refuse(w, http.StatusBadGateway, "the proxy in front has to send /rest to Navidrome")
 }
 
 func (h *handler) signOut(w http.ResponseWriter, r *http.Request) {
@@ -192,7 +209,7 @@ func (h *handler) signIn(w http.ResponseWriter, r *http.Request) {
 		h.unreachable(w, "ping", err)
 		return
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	var a struct {
 		R struct {
 			Status string `json:"status"`
@@ -243,7 +260,7 @@ func (h *handler) rest(w http.ResponseWriter, r *http.Request) {
 	}
 	given := r.URL.Query()
 	if e.kind == writes {
-		if given = nil; r.URL.RawQuery != "" {
+		if r.URL.RawQuery != "" {
 			refuse(w, http.StatusBadRequest, "parameters belong in the body")
 			return
 		}
@@ -266,7 +283,7 @@ func (h *handler) rest(w http.ResponseWriter, r *http.Request) {
 		h.unreachable(w, name, err)
 		return
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode >= 300 && res.StatusCode < 400 && res.StatusCode != http.StatusNotModified {
 		refuse(w, http.StatusBadGateway, "the server answered with a redirect; check NAVIDROME_URL")
 		return
@@ -353,8 +370,7 @@ func (h *handler) unreachable(w http.ResponseWriter, name string, err error) {
 	if errors.Is(err, context.Canceled) {
 		return
 	}
-	var u *url.Error
-	if errors.As(err, &u) {
+	if u, ok := errors.AsType[*url.Error](err); ok {
 		err = u.Err
 	}
 	h.log.Warn("Navidrome doesn't answer", "call", name, "why", err.Error())

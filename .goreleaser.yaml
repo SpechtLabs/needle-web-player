@@ -1,0 +1,89 @@
+version: 2
+
+project_name: needle-web-player
+
+before:
+  hooks:
+    # The binary embeds the page.
+    - npm ci --ignore-scripts
+    - node scripts/build.ts
+
+builds:
+  - id: needle-web-player
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    binary: needle-web-player
+    main: ./server
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X=main.version={{ .Version }}
+
+archives:
+  - id: needle-web-player
+    ids:
+      - needle-web-player
+    name_template: "needle-web-player_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: "checksums.txt"
+
+dockers_v2:
+  - id: needle-web-player
+    ids:
+      - needle-web-player
+    dockerfile: .github/release.Dockerfile
+    images:
+      - ghcr.io/spechtlabs/needle-web-player
+    tags:
+      - "v{{ .Version }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    sbom: "true"
+    labels:
+      "org.opencontainers.image.title": needle-web-player
+      "org.opencontainers.image.description": A music player for the browser that runs next to Navidrome
+      "org.opencontainers.image.source": https://github.com/SpechtLabs/needle-web-player
+      "org.opencontainers.image.version": "{{ .Version }}"
+      "org.opencontainers.image.revision": "{{ .FullCommit }}"
+
+# release-please writes the changelog and creates the GitHub release; GoReleaser
+# only attaches the artifacts to it.
+changelog:
+  disable: true
+
+# A keyless cosign signature over checksums.txt, as a Sigstore bundle, covers
+# every archive through its checksum.
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - --yes
+    artifacts: checksum
+
+docker_signs:
+  - cmd: cosign
+    args:
+      - sign
+      - "${artifact}"
+      - --yes
+    artifacts: all
+
+release:
+  github:
+    owner: SpechtLabs
+    name: needle-web-player
+  mode: keep-existing

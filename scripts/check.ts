@@ -4,17 +4,18 @@ import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import type { Page } from 'playwright'
 import { startMock } from '../mock/mock.ts'
-import { startDemo } from './demo.ts'
+import { startDemo, startFront } from './demo.ts'
 import { go, isWebKit, launch, visit } from './shots.ts'
 
 interface Win { needle: { player: { playing: { value: boolean }; time: { value: number }; song: { title: string } | null; elements: HTMLAudioElement[]; seek(t: number): void }; queue: { value: { current: { song: string } | null; added: { song: string }[]; rest: { song: string }[] } } } }
 const axe = await readFile(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8')
-const only = process.argv[2]
+// Some of the checks: a part of a name, or PART=2/3 for every third one from the second on. PORT moves the servers, so parts can run side by side.
+const only = process.argv[2], [part, parts] = (process.env.PART ?? '1/1').split('/').map(Number) as [number, number], port = Number(process.env.PORT ?? 4598)
 const checks: [string, () => Promise<void>][] = []
 const check = (name: string, f: () => Promise<void>) => { if (!only || name.includes(only)) checks.push([name, f]) }
 
-let d = await startDemo()
-const b = await launch()
+let d = await startDemo({ port, mockPort: port + 1, build: !process.env.BUILT })
+const b = await launch().catch(async (e) => { await d.stop(); throw e })
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 const until = async (what: string, f: () => boolean | Promise<boolean>, ms = 6000) => { const t = Date.now(); while (!(await f())) { if (Date.now() - t > ms) throw new Error(`never: ${what}`); await new Promise((r) => setTimeout(r, 40)) } }
 const queue = (p: Page) => p.evaluate(() => { const q = (window as never as Win).needle.queue.value; return { now: q.current?.song, added: q.added.map((e) => e.song), rest: q.rest.map((e) => e.song) } })
@@ -34,6 +35,24 @@ check('sign-in keeps no secret where a script could read it', async () => {
   for (const s of [session.t, session.s, 'password']) assert.ok(!kept.includes(s) && !d.log().includes(s), `found ${s}`)
   await p.reload(); await p.waitForSelector('.app')
   await c.close()
+})
+
+check('behind a proxy that signs people in, nobody types a password', async () => {
+  const f = await startFront({ port: port - 1 }), c = await b.newContext(), p = await c.newPage()
+  try {
+    // The mock knows the name only once its own page was opened, so this is a first visit.
+    await p.goto(f.url); await p.waitForSelector('.app')
+    await go(p, '/playlist/pl-1'); await p.locator('.body .row').first().dblclick()
+    await p.waitForFunction(() => { const w = (window as never as Win).needle.player; return w.playing.value && w.time.value > 0.3 })
+    await go(p, '/playlist/pl-2'); await p.locator('.line input').click(); await p.keyboard.type('tailwind'); await p.keyboard.press('Enter')
+    await until('saved', () => f.mock.lists.find((l) => l.id === 'pl-2')!.songs.some((s) => s.title === 'Tailwind'))
+    assert.ok(await p.evaluate(() => [...document.images].some((i) => i.src.includes('/rest/getCoverArt') && i.naturalWidth > 0)), 'no covers')
+    await go(p, '/settings'); await p.getByRole('link', { name: 'Open Navidrome' }).waitFor()
+    assert.equal(await p.getByRole('button', { name: 'Sign out' }).count(), 0)
+    assert.deepEqual(await c.cookies(), [])
+  } finally { await c.close(); await f.stop() }
+  const nobody = await startFront({ name: '', port: port - 1 }), d2 = await b.newContext(), q = await d2.newPage()
+  try { await q.goto(nobody.url); await q.getByText("Navidrome doesn't know you.").waitFor(); assert.equal(await q.locator('input').count(), 0) } finally { await d2.close(); await nobody.stop() }
 })
 
 check('a playlist is made with the keyboard alone', async () => {
@@ -159,7 +178,7 @@ check('the server is gone for a while', async () => {
   await p.locator('.line input').click(); await p.keyboard.type('gangway'); await p.keyboard.press('Enter')
   await p.getByText("1 playlist will be sent when it's back").waitFor()
   await p.reload(); await p.waitForSelector('.body .row'); assert.equal((await titles(p)).length, n + 1)
-  d.mock = await startMock({ port: 4599 })
+  d.mock = await startMock({ port: port + 1 })
   await until('sent', () => there('pl-4').at(-1) === 'Gangway', 20000)
   await p.context().close()
 })
@@ -234,7 +253,7 @@ check('fifty thousand songs', async () => {
 
 let failed = 0
 try {
-  for (const [name, f] of checks) {
+  for (const [name, f] of checks.filter(([n], i) => i % parts === part - 1 || n.startsWith('only calls'))) {
     const t = Date.now()
     try { await f(); console.log(`ok    ${name} (${((Date.now() - t) / 1000).toFixed(1)} s)`) } catch (e) { failed++; console.log(`FAIL  ${name}\n      ${e instanceof Error ? e.message.slice(0, 3000) : e}`); for (const c of b.contexts()) await c.close() }
   }

@@ -1,6 +1,7 @@
-// The calls this page makes. The server adds who's asking, so no token ever stands in an address here.
+// The calls this page makes. Somebody else adds who's asking, so no token ever stands in an address here.
 import type { Album, Song } from './library.ts'
 import { md5 } from './md5.ts'
+import { complete, goStraight, isStraight, rest } from './rest.ts'
 
 export class ApiError extends Error {
   kind: 'signedOut' | 'offline' | 'refused' | 'gone'
@@ -14,16 +15,23 @@ function form(p: Params): URLSearchParams {
   return q
 }
 
+let wasIntroduced = false
 async function call<T>(name: string, params: Params = {}, write = false): Promise<T> {
   let r: Response
   try {
-    r = await fetch(write ? `rest/${name}` : `rest/${name}?${form(params)}`, write ? { method: 'POST', body: form(params), headers: { 'X-Needle': '1' } } : {})
+    r = await fetch(write ? `rest/${name}` : rest(name, form(params)), write ? { method: 'POST', body: complete(form(params)), headers: { 'X-Needle': '1' } } : {})
   } catch { throw new ApiError('offline', "The server can't be reached.") }
   if (r.status === 401) throw new ApiError('signedOut', 'Signed out')
   if (!r.ok) throw new ApiError(r.status >= 500 ? 'offline' : 'refused', "The server can't be reached.")
   const body = (await r.json())['subsonic-response']
   if (body?.status === 'ok') return body as T
   const code = body?.error?.code
+  if (code === 40 && isStraight() && !wasIntroduced) {
+    // Navidrome makes an account for a new name when its own page is opened, and only then.
+    wasIntroduced = true
+    await fetch('app/').catch(() => undefined)
+    return call(name, params, write)
+  }
   throw new ApiError(code === 40 ? 'signedOut' : code === 70 ? 'gone' : 'refused', body?.error?.message ?? 'The server gave no answer.')
 }
 
@@ -32,7 +40,9 @@ async function call<T>(name: string, params: Params = {}, write = false): Promis
 export async function whoAmI(): Promise<string | null> {
   const r = await fetch('session')
   if (!r.ok) throw new ApiError('offline', "The server can't be reached.")
-  return (await r.json()).user || null
+  const a: { user?: string; straight?: boolean } = await r.json()
+  goStraight(a.straight === true)
+  return a.user || null
 }
 /** The password is turned into a token here and goes no further. */
 export async function signIn(user: string, password: string): Promise<void> {
@@ -105,4 +115,4 @@ export const updatePlaylist = (id: string, change: { name?: string; add?: readon
   call('updatePlaylist', { playlistId: id, ...(change.name === undefined ? {} : { name: change.name }), songIdToAdd: change.add ?? [], songIndexToRemove: change.remove ?? [] }, true)
 export const deletePlaylist = (id: string) => call('deletePlaylist', { id }, true)
 
-export const coverAddress = (id: string, size: number) => `rest/getCoverArt?id=${encodeURIComponent(id)}&size=${size}`
+export const coverAddress = (id: string, size: number) => rest('getCoverArt', form({ id, size }))

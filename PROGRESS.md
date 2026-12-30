@@ -9,6 +9,8 @@ State of 30 December 2026.
 - Building a playlist by typing, with the keyboard alone, the mouse or a finger. Drag to reorder. Undo for the queue and for playlists.
 - The original file where the browser plays it, a converted one otherwise, and a line that says which.
 - The server with its allowlist, and the container.
+- Behind a proxy that signs people in (`USER_HEADER`): no password, and the calls go straight to Navidrome.
+- Checks on every pull request, releases by release-please and GoReleaser, a signed image for amd64 and arm64.
 
 ## How it was checked
 

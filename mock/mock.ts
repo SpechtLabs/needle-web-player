@@ -9,10 +9,11 @@ import { chord, flac, rate, wav } from './sound.ts'
 interface List { id: string; name: string; owner: string; readonly: boolean; changed: string; songs: Song[] }
 export interface Mock { server: Server; url: string; lists: List[]; calls: string[]; close(): Promise<void> }
 
-export async function startMock({ port = 4599, extra = 0, playlists = true } = {}): Promise<Mock> {
+/** With `header`, it takes the name a proxy sends there, and knows it once its own page was opened, like Navidrome. */
+export async function startMock({ port = 4599, extra = 0, playlists = true, header = '' } = {}): Promise<Mock> {
   const albums = makeLibrary(extra), songs = albums.flatMap((a) => a.song), byId = new Map(songs.map((s) => [s.id, s]))
   const find = (title: string) => songs.find((s) => s.title === title)!
-  const calls: string[] = []
+  const calls: string[] = [], known = new Set<string>()
   let count = 0
   const list = (name: string, titles: Song[], readonly = false): List => ({ id: `pl-${++count}`, name, owner: 'demo', readonly, changed: new Date(Date.UTC(2026, 11, 1) + count * 1000).toISOString(), songs: titles })
   const lists: List[] = !playlists ? [] : [
@@ -39,10 +40,13 @@ export async function startMock({ port = 4599, extra = 0, playlists = true } = {
     let q = url.searchParams
     if (req.method === 'POST') { let b = ''; for await (const c of req) b += c; q = new URLSearchParams(b) }
     const name = url.pathname.replace(/^\/rest\//, '').replace(/\.view$/, '')
+    const named = header ? String(req.headers[header.toLowerCase()] ?? '') : ''
+    if (url.pathname === '/app/') { if (named) known.add(named); res.setHeader('Content-Type', 'text/html'); return res.end('<title>Navidrome</title>') }
     calls.push(name)
     const send = (body: object, status = 'ok') => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ 'subsonic-response': { status, version: '1.16.1', type: 'mock', serverVersion: '0', openSubsonic: true, ...body } })) }
     const fail = (code: number, message: string) => send({ error: { code, message } }, 'failed')
-    if (q.get('u') !== 'demo' || q.get('t') !== createHash('md5').update('demo' + q.get('s')).digest('hex')) return fail(40, 'Wrong username or password')
+    if (named) { if (!q.get('v') || !q.get('c')) return fail(10, 'missing parameter'); if (!known.has(named)) return fail(40, 'Wrong username or password') }
+    else if (q.get('u') !== 'demo' || q.get('t') !== createHash('md5').update('demo' + q.get('s')).digest('hex')) return fail(40, 'Wrong username or password')
     const n = (k: string, d: number) => Number(q.get(k) ?? d), id = q.get('id') ?? ''
     const pl = lists.find((p) => p.id === (q.get('playlistId') ?? id))
     const touch = (p: List) => { p.changed = new Date().toISOString() }

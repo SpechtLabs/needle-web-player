@@ -5,18 +5,38 @@ A music player for the browser that runs next to [Navidrome](https://www.navidro
 ## Next to Navidrome
 
 ```sh
-docker build -t needle-web-player .
-docker run -d -p 127.0.0.1:8080:8080 -e NAVIDROME_URL=http://navidrome:4533 needle-web-player
+docker run -d -p 127.0.0.1:8080:8080 -e NAVIDROME_URL=http://navidrome:4533 ghcr.io/spechtlabs/needle-web-player:latest
 ```
 
 The container has to reach Navidrome under that address, so put both on the same Docker network. `compose.example.yaml` has the two together. Sign in with your Navidrome name and password.
 
 | Variable | |
 | --- | --- |
-| `NAVIDROME_URL` | Where Navidrome is. Required. |
+| `NAVIDROME_URL` | Where Navidrome is. Required unless `USER_HEADER` is set. |
+| `USER_HEADER` | The header in which your proxy names whoever it signed in. See below. |
 | `LISTEN` | What to listen on, `:8080` unless you say otherwise. |
 
 Put https in front of it if anything but your own machine can reach it, and have that proxy send `X-Forwarded-Proto`. Without https the session cookie travels in the clear.
+
+## Behind a proxy that signs people in
+
+If Navidrome already takes its users from a header (`ND_EXTAUTH_USERHEADER`), nobody has a password to type here. Set `USER_HEADER` to the same header, and let the proxy put both on one address:
+
+| Path | Goes to |
+| --- | --- |
+| `/rest`, `/api`, `/auth`, `/app`, `/share` | Navidrome |
+| everything else | needle |
+
+The page then calls Navidrome's `/rest` itself. Navidrome checks the header as before, and needle's server only hands out the page; it needs no connection to Navidrome. The short list in the next section doesn't apply in this mode, since the calls don't pass through needle. Navidrome's own page stays at `/app/`, and other Subsonic apps use the same address as always.
+
+With Tailscale Serve that's one command per path, for example:
+
+```sh
+tailscale serve --bg --set-path /rest http://127.0.0.1:4533/rest
+tailscale serve --bg --set-path / http://127.0.0.1:8080
+```
+
+and `USER_HEADER=Tailscale-User-Login`. Only the proxy may be able to reach the two ports.
 
 ## What it lets through
 
@@ -35,9 +55,20 @@ mise run test      # types, queue, search, server
 mise run browser   # downloads headless Chromium, for the next two
 mise run check     # drives the page in it
 mise run shots     # takes pictures of every page into shots/
+mise run lint      # Go, YAML and the workflows
 ```
 
-`BROWSER=webkit` runs the last two in WebKit, after `mise exec -- npx playwright install webkit`.
+`BROWSER=webkit` runs `check` and `shots` in WebKit, after `mise exec -- npx playwright install webkit`.
+
+## Releases
+
+Pull request titles follow [Conventional Commits](https://www.conventionalcommits.org). release-please collects them in a release pull request; merging it publishes the binaries and the image for amd64 and arm64, both signed with cosign:
+
+```sh
+cosign verify ghcr.io/spechtlabs/needle-web-player:latest \
+  --certificate-identity-regexp '^https://github.com/SpechtLabs/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
 
 ## What it's made of
 

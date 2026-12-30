@@ -1,0 +1,137 @@
+# golangci-lint configuration for needle-web-player.
+#
+# golint-sl runs as a module plugin baked into ./custom-gcl (see .custom-gcl.yml).
+# The prebuilt golangci-lint cannot load the plugin, so run it with
+# `mise run lint`, which builds custom-gcl and runs it.
+# https://golangci-lint.run/usage/configuration/
+#
+# When a check genuinely doesn't fit some code (it would break a public API,
+# or it misreads the code), add a narrow exclusion below: the path, the
+# linter, and `text: "^rule:"` for the one rule, with a comment saying why.
+# Never disable a whole linter to get a green run.
+
+version: "2"
+
+run:
+  timeout: 10m
+  tests: true
+  modules-download-mode: readonly
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+linters:
+  enable:
+    # Default linters
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+
+    # Additional recommended linters
+    - dogsled
+    - copyloopvar
+    - gochecknoinits
+    - goconst
+    - gocritic
+    - gocyclo
+    - goprintffuncname
+    - gosec
+    - misspell
+    - modernize
+    - nakedret
+    - nolintlint
+    - prealloc
+    - revive
+    - rowserrcheck
+    - whitespace
+    - unconvert
+    - unparam
+
+    # golint-sl: production-ready Go patterns (error handling, observability, safety)
+    # https://golint.specht-labs.de/
+    - golint-sl
+
+  settings:
+    errcheck:
+      check-type-assertions: false
+      check-blank: false
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment # Structs are laid out for readability
+        - shadow # `if err := …` keeps an error where it belongs
+    goconst:
+      ignore-string-values:
+        - '^user$'
+    misspell:
+      locale: US
+    revive:
+      rules:
+        - name: comment-spacings
+        - name: import-shadowing
+    custom:
+      golint-sl:
+        type: module
+        description: SpechtLabs Go linter collection for production-ready code
+        original-url: github.com/spechtlabs/golint-sl
+        settings:
+          disabled-analyzers:
+            # This is one small server. It logs plain lines that a
+            # person reads in `docker logs`, not events for a tracing backend.
+            - wideevents
+
+  exclusions:
+    generated: lax
+    rules:
+      # Hold test files to a lighter bar than production code.
+      - linters:
+          - gosec
+          - goconst
+          - golint-sl
+        path: _test\.go
+
+      # The server needs nothing but the standard library, and its few errors
+      # already say what to do.
+      - linters:
+          - golint-sl
+        text: "^(humaneerror|errorwrap|sentinelerrors):"
+        path: ^server/
+
+      # A song may take hours to send. The transport has limits for connecting
+      # and for the first byte instead.
+      - linters:
+          - golint-sl
+        text: "^httpclient:"
+        path: ^server/proxy\.go
+
+      # Both come from the person who starts the server: the address it
+      # listens on, which its own health check asks, and what's wrong with it.
+      - linters:
+          - gosec
+        text: "^(G704|G706):"
+        path: ^server/main\.go
+
+      # Secure depends on whether the browser came over https.
+      - linters:
+          - gosec
+        text: "^G124:"
+        path: ^server/proxy\.go
+
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  exclusions:
+    generated: lax
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
