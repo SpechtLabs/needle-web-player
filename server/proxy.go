@@ -155,10 +155,10 @@ func readSession(r *http.Request) (session, bool) {
 		return s, false
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(c.Value)
-	if err != nil || json.Unmarshal(raw, &s) != nil {
-		return s, false
+	if err != nil || json.Unmarshal(raw, &s) != nil || !s.valid() {
+		return session{}, false
 	}
-	return s, s.valid()
+	return s, true
 }
 
 // The cookie can't be read by scripts and is only sent from this page, so the token stays out of addresses,
@@ -169,11 +169,8 @@ func cookie(r *http.Request, value string, age int) *http.Cookie {
 }
 
 func (h *handler) whoAmI(w http.ResponseWriter, r *http.Request) {
-	s, ok := readSession(r)
-	if !ok {
-		refuse(w, http.StatusUnauthorized, "not signed in")
-		return
-	}
+	// Nobody is an answer too.
+	s, _ := readSession(r)
 	answer(w, map[string]string{"user": s.User})
 }
 

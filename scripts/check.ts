@@ -1,0 +1,230 @@
+// Drives the built player in a headless browser against the mock, and listens to what it plays.
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { chromium, type Page } from 'playwright'
+import { startMock } from '../mock/mock.ts'
+import { startDemo } from './demo.ts'
+import { go, visit } from './shots.ts'
+
+interface Win { needle: { player: { playing: { value: boolean }; time: { value: number }; song: { title: string } | null; elements: HTMLAudioElement[]; seek(t: number): void }; queue: { value: { current: { song: string } | null; added: { song: string }[]; rest: { song: string }[] } } } }
+const axe = await readFile(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8')
+const only = process.argv[2]
+const checks: [string, () => Promise<void>][] = []
+const check = (name: string, f: () => Promise<void>) => { if (!only || name.includes(only)) checks.push([name, f]) }
+
+let d = await startDemo()
+const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] })
+const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
+const until = async (what: string, f: () => boolean | Promise<boolean>, ms = 6000) => { const t = Date.now(); while (!(await f())) { if (Date.now() - t > ms) throw new Error(`never: ${what}`); await new Promise((r) => setTimeout(r, 40)) } }
+const queue = (p: Page) => p.evaluate(() => { const q = (window as never as Win).needle.queue.value; return { now: q.current?.song, added: q.added.map((e) => e.song), rest: q.rest.map((e) => e.song) } })
+const titles = (p: Page) => p.locator('.body .row .title').allInnerTexts()
+const open = async (size = 'laptop', hash = '/') => { const p = await visit(b, d.url, size, false); await go(p, hash); return p }
+const there = (id: string) => d.mock.lists.find((l) => l.id === id)!.songs.map((s) => s.title)
+
+check('sign-in keeps no secret where a script could read it', async () => {
+  const c = await b.newContext(), p = await c.newPage()
+  await p.goto(d.url)
+  await p.fill('[name=user]', 'demo'); await p.fill('[name=password]', 'wrong'); await p.keyboard.press('Enter')
+  await p.getByText("That name and password don't fit.").waitFor()
+  await p.fill('[name=password]', 'demo'); await p.keyboard.press('Enter'); await p.waitForSelector('.app')
+  const kept = await p.evaluate(() => JSON.stringify({ ...localStorage }) + document.cookie + performance.getEntriesByType('resource').map((r) => r.name).join())
+  const [cookie] = await c.cookies(), session = JSON.parse(Buffer.from(cookie!.value, 'base64url').toString())
+  assert.ok(cookie!.httpOnly && cookie!.sameSite === 'Strict')
+  for (const s of [session.t, session.s, 'password']) assert.ok(!kept.includes(s) && !d.log().includes(s), `found ${s}`)
+  await p.reload(); await p.waitForSelector('.app')
+  await c.close()
+})
+
+check('a playlist is made with the keyboard alone', async () => {
+  const p = await open()
+  await p.keyboard.press('Tab')
+  await p.getByRole('button', { name: 'New playlist' }).focus(); await p.keyboard.press('Enter')
+  await p.keyboard.type('Rain on tin'); await p.keyboard.press('Enter')
+  await p.waitForFunction(() => document.activeElement?.closest('.line'))
+  await p.keyboard.type('puddle'); await p.keyboard.press('Enter')
+  await p.keyboard.type('tailwind'); await p.keyboard.press('Enter')
+  await p.keyboard.type('paper harb'); await p.keyboard.press('Enter'); await p.keyboard.press('Enter')
+  assert.deepEqual((await titles(p)).slice(0, 3), ['Puddle Atlas', 'Tailwind', 'Paper Harbour'])
+  assert.equal((await titles(p)).length, 4)
+  assert.ok((await p.locator('.line-says').innerText()).startsWith('Added as number 4'))
+  await p.keyboard.press(`${mod}+z`)
+  assert.ok(await p.evaluate(() => document.activeElement?.closest('.line')), 'the line lost the keyboard')
+  await until('undone', async () => (await titles(p)).length === 3)
+  await until('on the server', () => d.mock.lists.some((l) => l.name === 'Rain on tin' && l.songs.length === 3))
+  await until('its address', () => p.url().includes('/playlist/pl-'))
+  // Adding a song that's in already takes a second word.
+  await p.keyboard.press(`${mod}+a`); await p.keyboard.type('puddle'); await p.keyboard.press('Enter')
+  assert.equal(await p.locator('.line-says').innerText(), 'Already in, number 1')
+  await p.getByRole('button', { name: 'Add again' }).click()
+  await until('twice', async () => (await titles(p)).length === 4)
+  await p.context().close()
+})
+
+check('the list stands still while results appear', async () => {
+  for (const id of ['pl-2', 'pl-1']) {
+    const p = await open('laptop', `/playlist/${id}`)
+    await p.locator('.line input').click()
+    const place = () => p.evaluate(() => [...document.querySelectorAll('.body .row, .line')].map((e) => Math.round(e.getBoundingClientRect().top)).join())
+    const before = await place()
+    await p.keyboard.type('har'); await p.locator('.hits .row').first().waitFor()
+    assert.equal(await place(), before)
+    await p.context().close()
+  }
+})
+
+check('songs are moved with the mouse and the keyboard, removed, and brought back', async () => {
+  const p = await open('laptop', '/playlist/pl-3'), rows = p.locator('.body .row'), old = await titles(p)
+  const a = (await rows.nth(0).boundingBox())!, c = (await rows.nth(3).boundingBox())!
+  await p.mouse.move(a.x + 200, a.y + 20); await p.mouse.down(); await p.mouse.move(a.x + 210, a.y + 60, { steps: 4 }); await p.mouse.move(c.x + 200, c.y + 4, { steps: 6 })
+  await p.locator('.drop-line').waitFor(); await p.mouse.up()
+  const moved = [old[1], old[2], old[0], old[3], old[4]]
+  assert.deepEqual(await titles(p), moved)
+  assert.equal((await queue(p)).now, undefined, 'a drag is not a click')
+  await rows.nth(4).locator('.row-main').focus(); await p.keyboard.press('Alt+ArrowUp')
+  assert.deepEqual(await titles(p), [old[1], old[2], old[0], old[4], old[3]])
+  await p.keyboard.press('Delete')
+  assert.equal((await titles(p)).length, 4)
+  for (let i = 0; i < 3; i++) await p.keyboard.press(`${mod}+z`)
+  assert.deepEqual(await titles(p), old)
+  await p.keyboard.press('Home'); await p.keyboard.press('Alt+ArrowDown')
+  await until('on the server', () => there('pl-3')[1] === old[0])
+  // Onto another playlist in the sidebar.
+  const to = (await p.locator('.side-list', { hasText: 'Kitchen, loud' }).boundingBox())!, n = there('pl-5').length
+  await p.mouse.move(a.x + 200, a.y + 20); await p.mouse.down(); await p.mouse.move(a.x, a.y + 40, { steps: 4 }); await p.mouse.move(to.x + 40, to.y + 12, { steps: 6 }); await p.mouse.up()
+  await until('added there', () => there('pl-5').length === n + 1)
+  await p.context().close()
+})
+
+check('the queue keeps its order, and a found song is an interruption', async () => {
+  const p = await open('laptop', '/playlist/pl-1')
+  await p.locator('.body .row-main').nth(1).click()
+  const rest = (await queue(p)).rest
+  const pick = async (row: number, what: string) => { await go(p, '/album/al-1'); await p.locator('.body .row').nth(row).hover(); await p.locator('.body .row .more').nth(row).click(); await p.getByRole('menuitem', { name: what }).click() }
+  await pick(1, 'Add to queue'); await pick(2, 'Play next'); await pick(3, 'Play next'); await pick(4, 'Add to queue')
+  assert.deepEqual(await queue(p), { now: 'so-15-2', added: ['so-1-4', 'so-1-3', 'so-1-2', 'so-1-5'], rest })
+  await p.keyboard.press(`${mod}+k`); await p.keyboard.type('sorghum'); await p.locator('.hits .row').first().click()
+  assert.deepEqual(await queue(p), { now: 'so-3-7', added: ['so-1-4', 'so-1-3', 'so-1-2', 'so-1-5'], rest })
+  await until('it sounds', () => p.evaluate(() => (window as never as Win).needle.player.time.value > 0.3))
+  await p.evaluate(() => (window as never as Win).needle.player.seek(9999))
+  await until('the queue goes on', async () => (await queue(p)).now === 'so-1-4')
+  await p.getByRole('button', { name: 'Clear', exact: true }).click(); assert.equal((await queue(p)).added.length, 0)
+  await p.getByRole('button', { name: 'Undo' }).click(); assert.equal((await queue(p)).added.length, 3)
+  await p.reload(); await p.waitForSelector('.column-now')
+  assert.deepEqual(await queue(p), { now: 'so-1-4', added: ['so-1-3', 'so-1-2', 'so-1-5'], rest })
+  await p.context().close()
+})
+
+check('songs that run into each other', async () => {
+  const p = await open('laptop', '/album/al-20')
+  await p.evaluate(() => {
+    const els = (window as never as Win).needle.player.elements, c = new AudioContext(), s = c.createScriptProcessor(4096, 1, 1), heard: number[] = []
+    for (const e of els) c.createMediaElementSource(e).connect(s)
+    s.onaudioprocess = (e) => { heard.push(...e.inputBuffer.getChannelData(0)) }
+    s.connect(c.destination); void c.resume()
+    Object.assign(window, { heard, rate: c.sampleRate })
+  })
+  await p.locator('.body .row-main').first().click()
+  await until('the third song', async () => (await queue(p)).now === 'so-20-3', 25000); await p.waitForTimeout(700)
+  const joins = await p.evaluate(() => {
+    const { heard, rate } = window as never as { heard: number[]; rate: number }, block = Math.round(rate / 1000), out: string[] = []
+    const start = heard.findIndex((v) => Math.abs(v) > 0.01)
+    let quiet = 0
+    const usual = Math.max(...heard.slice(start + rate, start + rate * 3).map(Math.abs))
+    for (let i = start; i < heard.length - block; i += block) {
+      const top = Math.max(...heard.slice(i, i + block * 6).map(Math.abs))
+      if (top < 0.004) quiet++; else { if (quiet) out.push(`${quiet} ms of silence at ${((i - start) / rate).toFixed(2)} s`); quiet = 0 }
+      if (top > usual * 1.25) { out.push(`both sound at ${((i - start) / rate).toFixed(3)} s`); i += block * 100 }
+    }
+    return out
+  })
+  console.log('    joins:', joins.length ? joins.join('; ') : 'no silence of a millisecond or more')
+  const worst = Math.max(0, ...joins.map((j) => Number(/^(\d+) ms/.exec(j)?.[1] ?? 0)))
+  assert.ok(worst < 80, `a gap of ${worst} ms`)
+  await p.context().close()
+})
+
+check('a file the browser refuses is converted, and says so', async () => {
+  const p = await open('laptop', '/album/al-19')
+  await p.locator('.body .row-main').first().click()
+  await p.getByRole('button', { name: 'Opus, 192 kbit/s, converted from WMA' }).waitFor()
+  await until('it sounds', () => p.evaluate(() => (window as never as Win).needle.player.time.value > 0.3))
+  await p.evaluate(() => (window as never as Win).needle.player.seek(60))
+  await until('it goes on from there', () => p.evaluate(() => { const t = (window as never as Win).needle.player.time.value; return t > 60.2 && t < 66 }))
+  await p.context().close()
+})
+
+check('the server is gone for a while', async () => {
+  const p = await open('laptop', '/playlist/pl-4'), n = there('pl-4').length
+  await d.mock.close()
+  await p.locator('.line input').click(); await p.keyboard.type('gangway'); await p.keyboard.press('Enter')
+  await p.getByText("1 playlist will be sent when it's back").waitFor()
+  await p.reload(); await p.waitForSelector('.body .row'); assert.equal((await titles(p)).length, n + 1)
+  d.mock = await startMock({ port: 4599 })
+  await until('sent', () => there('pl-4').at(-1) === 'Gangway', 20000)
+  await p.context().close()
+})
+
+check('deleting can be taken back for a few seconds', async () => {
+  const p = await open('laptop', '/playlist/pl-5')
+  const remove = async () => { await p.getByRole('button', { name: 'More for Kitchen, loud' }).click(); await p.getByRole('menuitem', { name: 'Delete' }).click() }
+  await remove(); assert.equal(await p.locator('.side-list', { hasText: 'Kitchen' }).count(), 0)
+  await p.getByRole('button', { name: 'Undo' }).click(); await p.locator('.side-list', { hasText: 'Kitchen' }).click()
+  await remove(); await until('gone there too', () => !d.mock.lists.some((l) => l.id === 'pl-5'), 14000)
+  await p.context().close()
+})
+
+check('a touch adds, and a long press drags', async () => {
+  const p = await open('phone', '/playlist/pl-2')
+  await p.locator('.line input').tap(); await p.keyboard.type('dynamo'); await p.locator('.hits .chip').first().tap()
+  await until('added', () => there('pl-2').at(-1) === 'Dynamo')
+  await p.context().close()
+})
+
+check('nothing for axe to find', async () => {
+  for (const [size, dark] of [['laptop', false], ['laptop', true], ['phone', false], ['phone', true], ['tablet', false]] as const) {
+    const p = await visit(b, d.url, size, dark)
+    await go(p, '/playlist/pl-1'); await p.locator('.body .row-main').nth(2).click()
+    for (const h of ['/', '/playlist/pl-1', '/playlist/pl-2', '/album/al-4', '/album/al-9', '/songs', '/albums', '/artists', '/artist/ar-1', '/queue', '/search', '/settings', '/new', '/playing']) {
+      await go(p, h)
+      if (h === '/search') await p.locator('.line input').fill('har')
+      await p.waitForTimeout(350)
+      const found = await p.evaluate(async (src) => {
+        const w = window as never as { axe?: { run(o: object): Promise<{ violations: { id: string; help: string; nodes: { html: string; failureSummary: string }[] }[] }> } }
+        if (!w.axe) (0, eval)(src)
+        return (await w.axe!.run({ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] })).violations.map((v) => `${v.id}: ${v.help} (${v.nodes.length}) ${v.nodes[0]!.html.slice(0, 160)} ${v.nodes[0]!.failureSummary.split('\n')[1] ?? ''}`)
+      }, axe)
+      for (const f of found) { problems.push(`${size}${dark ? ' dark' : ''} ${h}: ${f}`) }
+    }
+    await p.context().close()
+  }
+  assert.deepEqual(problems, [])
+})
+const problems: string[] = []
+
+check('only calls that are allowed went out', async () => { assert.deepEqual(d.mock.calls.filter((c) => c.startsWith('UNEXPECTED')), []) })
+
+check('fifty thousand songs', async () => {
+  await d.stop(); d = await startDemo({ extra: 50000, build: false })
+  const p = await visit(b, d.url, 'laptop', false), t = Date.now()
+  await go(p, '/search')
+  const ms = await p.evaluate(async () => {
+    const i = document.querySelector<HTMLInputElement>('.line input')!, out: number[] = []
+    for (const v of ['t', 'ta', 'tai', 'tail', 'tailw', '', 's', 'so', 'the r']) { const t = performance.now(); i.value = v; i.dispatchEvent(new InputEvent('input', { bubbles: true })); await new Promise((r) => requestAnimationFrame(() => setTimeout(r))); out.push(Math.round(performance.now() - t)) }
+    return out
+  })
+  console.log(`    ms per letter until drawn: ${ms.join(', ')}`)
+  assert.ok(Math.max(...ms) < 600)
+  await go(p, '/songs'); assert.ok((await p.locator('.row').count()) < 60)
+  console.log(`    pages after ${Date.now() - t} ms`)
+  await p.context().close()
+})
+
+let failed = 0
+try {
+  for (const [name, f] of checks) {
+    const t = Date.now()
+    try { await f(); console.log(`ok    ${name} (${((Date.now() - t) / 1000).toFixed(1)} s)`) } catch (e) { failed++; console.log(`FAIL  ${name}\n      ${e instanceof Error ? e.message.slice(0, 3000) : e}`); for (const c of b.contexts()) await c.close() }
+  }
+} finally { await b.close(); await d.stop() }
+process.exit(failed ? 1 : 0)

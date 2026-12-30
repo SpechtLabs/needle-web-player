@@ -1,0 +1,108 @@
+import { useEffect, useRef, useState } from 'preact/hooks'
+import * as M from '../model.ts'
+import { at, href, pageKey, showsPlayer, type Page } from '../route.ts'
+import { count } from '../say.ts'
+import { signIn } from '../api.ts'
+import { DragLayer, zone } from './drag.tsx'
+import { Bars, Icon, type IconName } from './icons.tsx'
+import { hitsBeside, Results } from './line.tsx'
+import { isTouch, shape } from './look.ts'
+import { MenuLayer, showMenu } from './menu.tsx'
+import * as P from './pages.tsx'
+import { Column, Dock, Mini, PlayerPage } from './player.tsx'
+import { beginList, isTyping, lineOf } from './typing.ts'
+
+function Current() {
+  const { page, id } = at.value
+  switch (page) {
+    case 'home': return <P.Home />
+    case 'search': return <P.Search />
+    case 'playlists': return <P.Playlists />
+    case 'playlist': return <P.PlaylistPage id={id} />
+    case 'new': return <P.NewList />
+    case 'songs': return <P.Songs />
+    case 'albums': return <P.Albums />
+    case 'album': return <P.AlbumPage id={id} />
+    case 'artists': return <P.Artists />
+    case 'artist': return <P.ArtistPage id={id} />
+    case 'queue': return <P.QueuePage />
+    case 'settings': return <P.Settings />
+  }
+}
+
+const places: [Page, string, IconName][] = [['home', 'Home', 'home'], ['search', 'Search', 'search'], ['queue', 'Queue', 'queue'], ['songs', 'Songs', 'songs'], ['albums', 'Albums', 'albums'], ['artists', 'Artists', 'artists']]
+function Sidebar() {
+  const on = (p: Page, id = '') => (at.value.page === p && at.value.id === id ? 'page' : undefined), waits = M.queue.value.added.length, queue = useRef<HTMLAnchorElement>(null)
+  useEffect(() => zone(queue.current, { id: 'side queue', takes: (d) => d.from !== 'queue', drop: (d) => M.addToQueue(d.songs) }))
+  return <nav class="side" aria-label="Places">
+    <div class="side-scroll">
+      {places.map(([p, name, icon]) => <a key={p} href={href(p)} aria-current={on(p)} ref={p === 'queue' ? queue : undefined}><Icon name={icon} /><span>{name}</span>{p === 'queue' && waits > 0 && <small aria-label={count(waits, 'song')}>{waits}</small>}</a>)}
+      <h2><a href={href('playlists')} aria-current={on('playlists')}>Playlists</a></h2>
+      {M.lists.value.map((l) => <SideList key={l.id} list={l} now={on('playlist', l.id)} />)}
+      <button type="button" class="side-new" onClick={() => beginList()} aria-current={on('new')}><Icon name="plus" /><span>New playlist</span></button>
+    </div>
+    <Standing />
+    <a href={href('settings')} aria-current={on('settings')}><Icon name="settings" /><span>Settings</span></a>
+  </nav>
+}
+function SideList({ list: l, now }: { list: M.List; now: 'page' | undefined }) {
+  const ref = useRef<HTMLAnchorElement>(null)
+  useEffect(() => zone(ref.current, { id: `side ${l.id}`, takes: (d) => !l.readOnly && d.from !== `list ${l.id}`, drop: (d) => M.addToList(l.id, d.songs) }))
+  return <a ref={ref} class="side-list" href={href('playlist', l.id)} aria-current={now} draggable={false} onContextMenu={(e) => showMenu(l.name, P.listItems(l), e)}><span>{l.name}</span>{M.isOn('playlist', l.id) && <Bars still />}</a>
+}
+/** Says when something isn't as usual. Otherwise it's empty. */
+function Standing() {
+  const n = M.waiting.value
+  return M.isOffline.value ? <p class="standing" role="status">The server can't be reached.{n > 0 ? ` ${count(n, 'playlist')} will be sent when it's back.` : ''}</p> : null
+}
+function Tabs() {
+  const p = at.value.page, tab = p === 'search' ? 'search' : ['songs', 'albums', 'album', 'artists', 'artist', 'playlists'].includes(p) ? 'library' : p === 'queue' ? 'queue' : 'home'
+  const tabs: [string, Page, string, IconName][] = [['home', 'home', 'Home', 'home'], ['library', 'songs', 'Library', 'library'], ['queue', 'queue', 'Queue', 'queue'], ['search', 'search', 'Search', 'search']]
+  return <nav class="tabs" aria-label="Places">{tabs.map(([k, to, name, icon]) => <a key={k} href={href(to)} aria-current={tab === k ? 'page' : undefined}><Icon name={icon} /><span>{name}</span></a>)}</nav>
+}
+/** What just happened, where no line is there to say it. The hidden copy is for screen readers and always there. */
+function Says() {
+  const m = M.message.value, inLine = lineOf.value !== null && !showsPlayer.value && (isTyping.value || lineOf.value !== 'search')
+  return <><div class="hidden" role="status">{m?.text}</div>
+    {m && !inLine && <div class="toast"><span aria-hidden="true">{m.text}</span>{m.undo && <button type="button" class="chip" onClick={M.undo}>Undo</button>}{m.again && <button type="button" class="chip" onClick={() => M.addToList(m.again![0]!, m.again!.slice(1), undefined, true)}>Add again</button>}</div>}</>
+}
+
+export function App() {
+  const s = M.state.value, sh = shape.value, page = useRef<HTMLElement>(null)
+  // A link that's gone with its page would leave the keyboard nowhere.
+  useEffect(() => { if (document.activeElement === document.body) page.current?.focus({ preventScroll: true }) }, [at.value])
+  if (s === 'starting') return null
+  if (s === 'signedOut') return <SignIn />
+  if (s === 'reading') return <div class="reading"><h1>Reading your library</h1><p role="status">{M.isOffline.value ? "Navidrome doesn't answer. Trying again in a few seconds." : M.progress.value ? count(M.progress.value, 'song') : 'One moment.'}</p></div>
+  const typing = isTouch.value && sh !== 'wide' && isTyping.value, covered = showsPlayer.value
+  return <>
+    <div class={`app ${sh}${typing ? ' typing' : ''}`} inert={covered}>
+      <button type="button" class="skip" onClick={() => page.current?.focus()}>Skip to the page</button>
+      {sh !== 'phone' && <Sidebar />}
+      <main class="page" ref={page} tabIndex={-1} key={pageKey.value}><Current /></main>
+      {sh === 'wide' && <aside class="column"><Column alone={at.value.page === 'queue' && !hitsBeside()}>{hitsBeside() ? <div class="scroll beside"><Results /></div> : undefined}</Column></aside>}
+      {sh === 'mid' && !typing && <Dock />}
+      {sh === 'phone' && !(typing || isTyping.value) && <div class="thumb"><Mini /><Tabs /></div>}
+    </div>
+    {covered && <PlayerPage />}
+    <Says /><MenuLayer /><DragLayer />
+  </>
+}
+
+function SignIn() {
+  const [error, setError] = useState(''), [busy, setBusy] = useState(false)
+  const go = async (e: SubmitEvent) => {
+    e.preventDefault()
+    const f = new FormData(e.currentTarget as HTMLFormElement), user = String(f.get('user')).trim()
+    setBusy(true); setError('')
+    try { await signIn(user, String(f.get('password'))); await M.enter(user) } catch (x) { setError(x instanceof Error ? x.message : 'That went wrong.') } finally { setBusy(false) }
+  }
+  return <main class="sign-in"><form onSubmit={go}>
+    <h1>needle</h1><p class="meta">Sign in with your Navidrome account.</p>
+    <label>Name<input name="user" required autocomplete="username" autocapitalize="off" spellcheck={false} autofocus /></label>
+    <label>Password<input name="password" type="password" required autocomplete="current-password" /></label>
+    <p class="error" role="alert">{error}</p>
+    <button class="button main" disabled={busy}>{busy ? 'Signing in' : 'Sign in'}</button>
+    <p class="fine">Your password stays in this browser. The server gets a token made from it.</p>
+  </form></main>
+}

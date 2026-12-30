@@ -1,0 +1,362 @@
+// What the page knows and what can be done with it.
+import { batch, computed, effect, signal } from '@preact/signals'
+import * as api from './api.ts'
+import { Library, type Album, type Song } from './library.ts'
+import { merge, moved, same } from './merge.ts'
+import { Player } from './player.ts'
+import * as Q from './queue.ts'
+import { at, open, renamePage, replace } from './route.ts'
+import { count } from './say.ts'
+import type { Quality } from './sound.ts'
+import { forgetAll, read, recall, remember, wipe, write } from './store.ts'
+
+export const user = signal<string | null>(null)
+export const state = signal<'starting' | 'signedOut' | 'reading' | 'ready'>('starting')
+export const isOffline = signal(false)
+/** Songs read so far, while the library comes in for the first time. */
+export const progress = signal(0)
+export const library = signal(new Library())
+export const player = new Player()
+
+const problem = (e: unknown) => {
+  if (!(e instanceof api.ApiError)) { console.error(e); return }
+  if (e.kind === 'signedOut') { state.value = 'signedOut'; player.pause() }
+  if (e.kind === 'offline') isOffline.value = true
+}
+
+// MARK: messages and undo
+
+export interface Message { text: string; undo?: boolean; again?: string[] }
+export const message = signal<Message | null>(null)
+/** Songs that just arrived somewhere. Their rows are marked for a moment. */
+export const fresh = signal<ReadonlySet<string>>(new Set())
+let fading = 0, fadingFresh = 0
+export function say(text: string, more: Omit<Message, 'text'> = {}) {
+  message.value = { text, ...more }
+  clearTimeout(fading)
+  fading = window.setTimeout(() => { message.value = null }, more.undo || more.again ? 9000 : 5000)
+}
+function mark(songs: readonly string[]) {
+  fresh.value = new Set(songs)
+  clearTimeout(fadingFresh)
+  fadingFresh = window.setTimeout(() => { fresh.value = new Set() }, 1800)
+}
+
+interface Step { name: string; back: () => void }
+const steps: Step[] = []
+export const canUndo = signal(false)
+function step(name: string, back: () => void) { steps.push({ name, back }); if (steps.length > 50) steps.shift(); canUndo.value = true }
+export function undo() {
+  const s = steps.pop()
+  canUndo.value = steps.length > 0
+  if (!s) { say('Nothing to take back'); return }
+  s.back(); say(`${s.name} taken back`)
+}
+
+// MARK: queue
+
+export const queue = signal<Q.Queue>(Q.empty)
+export type Repeat = 'off' | 'all' | 'one'
+export const repeat = signal<Repeat>('off')
+export const song = computed(() => { const c = queue.value.current; return c ? library.value.song(c.song) : undefined })
+export const nextSong = computed(() => { const n = Q.next(queue.value); return n && library.value.song(n.song) })
+export const isNow = (id: string) => queue.value.current?.song === id
+export const isOn = (kind: Q.Source['kind'], id: string) => { const q = queue.value; return !!q.current && q.source?.kind === kind && q.source.id === id }
+
+function change(name: string, to: Q.Queue, undoable = true) {
+  const old = queue.value
+  if (to === old) return
+  queue.value = to
+  if (undoable) step(name, () => { queue.value = Q.bringBack(queue.value, old) })
+}
+/** Makes the player follow the queue. */
+function begin(play = true) { const s = song.value; if (s) player.load(s, play); else player.clear() }
+
+export function put(source: Q.Source, songs: readonly string[], from = 0) {
+  if (!songs.length) return
+  change('Putting on', Q.put(queue.value, source, songs, from), queue.value.current !== null)
+  heard(source); begin()
+}
+export function shuffle(source: Q.Source, songs: readonly string[]) {
+  if (!songs.length) return
+  change('Shuffling', Q.putShuffled(queue.value, source, songs), queue.value.current !== null)
+  heard(source); begin()
+}
+export function playNow(id: string) {
+  const from = queue.value.source, was = queue.value.current
+  queue.value = Q.playNow(queue.value, id); begin()
+  const after = Q.next(queue.value) ? (queue.value.added.length ? ', then your queue' : from ? `, then back to ${from.title}` : '') : ''
+  if (was) say(`Playing now${after}`)
+}
+export function playNext(songs: readonly string[]) {
+  const first = !queue.value.current
+  change('Play next', Q.playNext(queue.value, songs)); mark(songs)
+  if (first) begin(false)
+  say(first ? 'Ready. Press play when you like' : songs.length === 1 ? 'Plays next' : `${songs.length} songs play next`, { undo: true })
+}
+export function addToQueue(songs: readonly string[], place?: number) {
+  const n = queue.value.added.length, first = !queue.value.current
+  change('Adding', Q.addToQueue(queue.value, songs, place)); mark(songs)
+  if (first) begin(false)
+  say(first ? 'Ready. Press play when you like' : n ? `Added to the queue, after ${count(n, 'song')}` : 'Added to the queue', { undo: true })
+}
+export function removeFromQueue(keys: readonly number[]) { change('Removing', Q.remove(queue.value, new Set(keys))); say(`Removed ${count(keys.length, 'song')} from what's next`, { undo: true }) }
+export function moveInQueue(keys: readonly number[], to: 'added' | 'rest', index: number) { change('Moving', Q.move(queue.value, keys, to, index)) }
+export function clearQueue() { change('Clearing', Q.clearAdded(queue.value)); say('Queue cleared', { undo: true }) }
+export function jump(key: number) { queue.value = Q.go(queue.value, key); begin() }
+export function setShuffled(on: boolean) { queue.value = Q.setShuffled(queue.value, on); say(on ? "What's left is shuffled" : 'Back in order') }
+
+export function toggle() { if (!song.value) return; if (player.playing.value) player.pause(); else if (player.song) player.play(); else begin() }
+export function skip() {
+  if (Q.next(queue.value)) { queue.value = Q.forward(queue.value); begin() }
+  else if (repeat.value !== 'off') { queue.value = Q.startOver(queue.value); begin() }
+  else if (song.value) { player.pause(); player.seek(0) }
+}
+export function previous() {
+  if (player.time.value > 3 || !queue.value.played.length) { player.seek(0); return }
+  queue.value = Q.back(queue.value); begin()
+}
+
+let failures = 0
+player.onAdvance = () => { failures = 0; queue.value = repeat.value === 'one' ? queue.value : Q.next(queue.value) ? Q.forward(queue.value) : Q.startOver(queue.value) }
+player.onEnd = () => {
+  if (repeat.value === 'one') begin()
+  else if (Q.next(queue.value) || repeat.value === 'all') skip()
+  else { player.pause(); player.seek(0) }
+}
+player.onFail = (s) => {
+  const goesOn = ++failures < 4 && !!Q.next(queue.value)
+  say(goesOn ? `Couldn't play ${s.title}, so on to the next one` : `Couldn't play ${s.title}`)
+  if (goesOn && player.playing.value) skip(); else player.pause()
+  void refresh()
+}
+
+// MARK: what was heard, on this device only
+
+interface Heard { source: Q.Source; at: number }
+export const lately = signal<Heard[]>([])
+export const songsLately = signal<string[]>([])
+function heard(source: Q.Source) {
+  if (source.kind === 'songs') return
+  lately.value = [{ source, at: Date.now() }, ...lately.value.filter((h) => h.source.kind !== source.kind || h.source.id !== source.id)].slice(0, 40)
+}
+
+// MARK: playlists
+
+export interface List {
+  id: string; name: string; songs: string[]; readOnly: boolean
+  /** What the server had when it was last asked. Null for one that isn't there yet. */
+  server: api.Version | null
+  gone?: boolean
+}
+const allLists = signal<List[]>([])
+export const lists = computed(() => allLists.value.filter((l) => !l.gone))
+export const list = (id: string) => lists.value.find((l) => l.id === id)
+export const songsOf = (l: { songs: readonly string[] }) => l.songs.flatMap((id) => library.value.song(id) ?? [])
+const waits = (l: List) => !l.readOnly && (l.gone || !l.server || l.server.name !== l.name || !same(l.server.songs, l.songs))
+export const waiting = computed(() => allLists.value.filter(waits).length)
+
+const edit = (id: string, f: (l: List) => List) => { allLists.value = allLists.value.map((l) => (l.id === id ? f(l) : l)) }
+
+function changeList(name: string | null, id: string, f: (l: List) => List) {
+  const old = list(id)
+  if (!old || old.readOnly) return
+  edit(id, f)
+  const now = list(id) ?? old
+  if (name && (now.name !== old.name || !same(now.songs, old.songs))) step(name, () => {
+    // The id changes once when the server gives a new playlist its own.
+    changeList(null, renamed.get(id) ?? id, (l) => ({ ...l, name: l.name === now.name ? old.name : l.name, songs: merge(now.songs, old.songs, l.songs) }))
+  })
+  send()
+}
+const renamed = new Map<string, string>()
+
+export function makeList(name: string, songs: readonly string[] = []): string {
+  const id = `new-${Date.now().toString(36)}`
+  allLists.value = [{ id, name, songs: [...songs], readOnly: false, server: null }, ...allLists.value]
+  send()
+  return id
+}
+/** Adds at the end, or in front of the song at `place`. Songs that are in already need to be meant. */
+export function addToList(id: string, songs: readonly string[], place?: number, evenIfIn = false) {
+  const l = list(id)
+  if (!l || !songs.length) return
+  const add = evenIfIn ? songs : songs.filter((s) => !l.songs.includes(s))
+  const here = at.value.page === 'playlist' && at.value.id === id, to = here ? '' : ` to ${l.name}`
+  if (!add.length) {
+    mark(songs)
+    say(songs.length > 1 ? 'All of them are in already' : here ? `Already in, number ${l.songs.indexOf(songs[0]!) + 1}` : `Already in ${l.name}`, { again: [id, ...songs] })
+    return
+  }
+  const i = place ?? l.songs.length
+  changeList('Adding', id, (x) => ({ ...x, songs: x.songs.toSpliced(i, 0, ...add) }))
+  mark(add)
+  say(add.length === 1 ? (here ? `Added as number ${i + 1}` : `Added${to}`) : `Added ${add.length} songs${to}${add.length < songs.length ? ', the others were in' : ''}`, { undo: true })
+}
+export function removeFromList(id: string, places: ReadonlySet<number>) {
+  changeList('Removing', id, (l) => ({ ...l, songs: l.songs.filter((_, i) => !places.has(i)) }))
+  say(`Removed ${count(places.size, 'song')}`, { undo: true })
+}
+export function moveInList(id: string, places: ReadonlySet<number>, to: number) { changeList('Moving', id, (l) => ({ ...l, songs: moved(l.songs, places, to) })) }
+export function renameList(id: string, name: string) { if (name.trim()) changeList('Renaming', id, (l) => ({ ...l, name: name.trim() })) }
+
+const goneUntil = new Map<string, number>()
+/** The server hears of it a little later, so that it can be taken back. */
+export function deleteList(id: string) {
+  const l = list(id)
+  if (!l || l.readOnly) return
+  edit(id, (x) => ({ ...x, gone: true }))
+  if (at.value.page === 'playlist' && at.value.id === id) replace('home')
+  step('Deleting', () => { edit(renamed.get(id) ?? id, (x) => ({ ...x, gone: false })); if (!allLists.value.some((x) => x.id === (renamed.get(id) ?? id))) allLists.value = [{ ...l, server: null }, ...allLists.value]; send() })
+  say(`Deleted ${l.name}`, { undo: true })
+  goneUntil.set(id, Date.now() + 9500)
+  setTimeout(send, 10000)
+}
+
+let sending = 0, isSending = false, sendsAgain = false
+function send() { clearTimeout(sending); sending = window.setTimeout(() => void exchange(), 400) }
+
+/** Sends what changed here and fetches what changed there. One run at a time. */
+async function exchange() {
+  if (state.value === 'signedOut' || user.value === null) return
+  if (isSending) { sendsAgain = true; return }
+  isSending = true
+  try {
+    do {
+      sendsAgain = false
+      const there = await api.playlists(user.value)
+      for (const l of allLists.value) {
+        const s = l.server
+        if (!s) { if (l.gone) allLists.value = allLists.value.filter((x) => x.id !== l.id); else await create(l); continue }
+        const t = there.find((x) => x.id === s.id)
+        if (!t) { lost(l); continue }
+        if (t.readOnly !== l.readOnly) edit(l.id, (x) => ({ ...x, readOnly: t.readOnly }))
+        // For a few seconds it can still be taken back.
+        if (l.gone) { if (Date.now() >= (goneUntil.get(l.id) ?? 0)) await remove(l); continue }
+        if (waits(l) || t.changed !== s.changed || t.name !== s.name) await settle(l, s, t.readOnly)
+      }
+      for (const t of there) if (!allLists.value.some((l) => l.server?.id === t.id)) {
+        const v = await api.playlist(t.id)
+        allLists.value = [...allLists.value, { id: v.id, name: v.name, songs: v.songs, readOnly: t.readOnly, server: v }]
+      }
+      isOffline.value = false
+    } while (sendsAgain)
+  } catch (e) { problem(e) } finally { isSending = false }
+}
+async function remove(l: List) { await api.deletePlaylist(l.server!.id); allLists.value = allLists.value.filter((x) => x.id !== l.id) }
+/** Deleted elsewhere. Changes nobody has seen yet bring it back as a new one. */
+function lost(l: List) { if (waits(l) && !l.gone) { edit(l.id, (x) => ({ ...x, server: null })); sendsAgain = true } else allLists.value = allLists.value.filter((x) => x.id !== l.id) }
+
+async function create(l: List) {
+  const v = await api.createPlaylist(l.name, l.songs)
+  batch(() => {
+    renamed.set(l.id, v.id)
+    edit(l.id, (x) => ({ ...x, id: v.id, server: v }))
+    renamePage(l.id, v.id)
+    const q = queue.value
+    if (q.source?.id === l.id) queue.value = { ...q, source: { ...q.source, id: v.id } }
+    lately.value = lately.value.map((h) => (h.source.id === l.id ? { ...h, source: { ...h.source, id: v.id } } : h))
+  })
+  if (waits(allLists.value.find((x) => x.id === v.id) ?? l)) sendsAgain = true
+}
+async function settle(l: List, base: api.Version, readOnly: boolean) {
+  const there = await api.playlist(base.id)
+  const take = (since: { name: string; songs: string[] }, v: api.Version) => edit(l.id, (x) => ({ ...x, name: x.name === since.name || readOnly ? v.name : x.name, songs: readOnly ? v.songs : merge(since.songs, x.songs, v.songs), server: v }))
+  take(base, there)
+  const mine = allLists.value.find((x) => x.id === l.id)
+  if (!mine || mine.gone || !waits(mine)) return
+  // Songs at the end are the common case, and adding them touches nothing else.
+  const isLonger = there.songs.every((s, i) => mine.songs[i] === s)
+  if (mine.name !== there.name || isLonger || !mine.songs.length)
+    await api.updatePlaylist(base.id, { ...(mine.name === there.name ? {} : { name: mine.name }), add: isLonger ? mine.songs.slice(there.songs.length) : [], remove: mine.songs.length ? [] : there.songs.map((_, i) => i) })
+  if (!isLonger && mine.songs.length) await api.replacePlaylist(base.id, mine.songs)
+  take(mine, await api.playlist(base.id))
+}
+
+// MARK: starting
+
+interface Kept { user: string; scan: string; songs: Song[]; albums: api.PlainAlbum[] }
+
+export const quality = signal<Quality>(recall('quality', 'original'))
+export async function start() {
+  player.quality = quality.value
+  player.setVolume(recall('volume', 1))
+  repeat.value = recall('repeat', 'off')
+  let who: string | null = null
+  try { who = await api.whoAmI() } catch (e) { problem(e); who = recall<string | null>('user', null) }
+  if (!who) { state.value = 'signedOut'; return }
+  await enter(who)
+}
+export async function enter(name: string) {
+  if (recall('user', name) !== name) { forgetAll(); await wipe() }
+  user.value = name; remember('user', name)
+  const kept = await read<Kept>('library')
+  if (kept?.user === name) {
+    allLists.value = (await read<List[]>('playlists')) ?? []
+    library.value = new Library(kept.songs, kept.albums)
+    restore(); state.value = 'ready'
+  } else state.value = 'reading'
+  keep()
+  await refresh(kept?.user === name ? kept.scan : undefined)
+}
+let isRefreshing = false
+const isSignedOut = () => state.value === 'signedOut'
+export async function refresh(scan?: string) {
+  if (isRefreshing || user.value === null || state.value === 'signedOut') return
+  isRefreshing = true
+  try {
+    const now = await api.lastScan(), old = scan ?? (await read<Kept>('library'))?.scan
+    if (now !== old || state.value !== 'ready') {
+      const all = await api.library((n) => { progress.value = n })
+      batch(() => { library.value = new Library(all.songs, all.albums); if (state.value !== 'ready') restore() })
+      void write('library', { user: user.value, scan: now, ...all } satisfies Kept)
+    }
+    isOffline.value = false
+    await exchange()
+    if (!isSignedOut()) state.value = 'ready'
+  } catch (e) { problem(e) } finally { isRefreshing = false }
+}
+function restore() {
+  const s = recall<Q.SavedQueue | null>('queue', null)
+  if (s) { queue.value = Q.load(s, (id) => !!library.value.song(id)); if (song.value) player.load(song.value, false, recall('time', 0)) }
+  lately.value = recall('lately', []); songsLately.value = recall('songsLately', [])
+}
+
+let keeps = false
+function keep() {
+  if (keeps) return
+  keeps = true
+  effect(() => remember('queue', Q.save(queue.value)))
+  effect(() => remember('lately', lately.value))
+  effect(() => remember('songsLately', songsLately.value))
+  effect(() => remember('repeat', repeat.value))
+  effect(() => remember('volume', player.volume.value))
+  effect(() => { const l = allLists.value; void write('playlists', l) })
+  effect(() => { player.quality = quality.value; remember('quality', quality.value) })
+  effect(() => { const n = repeat.value === 'one' ? song.value : nextSong.value ?? (repeat.value === 'all' ? library.value.song(Q.startOver(queue.value).current?.song ?? '') : undefined); player.expect(n ?? null) })
+  let second = -1, counted = -1
+  effect(() => {
+    const t = Math.floor(player.time.value), c = queue.peek().current
+    if (t === second) return
+    second = t
+    if (t % 5 === 0) remember('time', t)
+    if (c && t >= 30 && counted !== c.key) { counted = c.key; failures = 0; songsLately.value = [c.song, ...songsLately.peek().filter((s) => s !== c.song)].slice(0, 100) }
+  })
+  setInterval(() => { if (isOffline.value) void refresh() }, 15000)
+  setInterval(() => { if (!document.hidden) void refresh() }, 5 * 60000)
+  addEventListener('online', () => void refresh())
+  let hiddenAt = 0
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = Date.now(); if (waiting.value) void exchange() } else if (Date.now() - hiddenAt > 60000) void refresh() })
+}
+export async function leave() {
+  player.clear()
+  try { await api.signOut() } catch { /* the cookie stays until the server is back */ }
+  forgetAll(); await wipe()
+  location.reload()
+}
+
+// MARK: small things the pages share
+
+export const albumSource = (a: Album): Q.Source => ({ kind: 'album', id: a.id, title: a.name })
+export const listSource = (l: List): Q.Source => ({ kind: 'playlist', id: l.id, title: l.name })
+export function openSource(s: Q.Source) { if (s.kind === 'songs') open('songs'); else open(s.kind, s.id) }

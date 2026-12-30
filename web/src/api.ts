@@ -1,0 +1,108 @@
+// The calls this page makes. The server adds who's asking, so no token ever stands in an address here.
+import type { Album, Song } from './library.ts'
+import { md5 } from './md5.ts'
+
+export class ApiError extends Error {
+  kind: 'signedOut' | 'offline' | 'refused' | 'gone'
+  constructor(kind: ApiError['kind'], message: string) { super(message); this.kind = kind }
+}
+type Params = Record<string, string | number | readonly string[] | readonly number[]>
+
+function form(p: Params): URLSearchParams {
+  const q = new URLSearchParams()
+  for (const [k, v] of Object.entries(p)) for (const x of Array.isArray(v) ? v : [v]) q.append(k, String(x))
+  return q
+}
+
+async function call<T>(name: string, params: Params = {}, write = false): Promise<T> {
+  let r: Response
+  try {
+    r = await fetch(write ? `rest/${name}` : `rest/${name}?${form(params)}`, write ? { method: 'POST', body: form(params), headers: { 'X-Needle': '1' } } : {})
+  } catch { throw new ApiError('offline', "The server can't be reached.") }
+  if (r.status === 401) throw new ApiError('signedOut', 'Signed out')
+  if (!r.ok) throw new ApiError(r.status >= 500 ? 'offline' : 'refused', "The server can't be reached.")
+  const body = (await r.json())['subsonic-response']
+  if (body?.status === 'ok') return body as T
+  const code = body?.error?.code
+  throw new ApiError(code === 40 ? 'signedOut' : code === 70 ? 'gone' : 'refused', body?.error?.message ?? 'The server gave no answer.')
+}
+
+// MARK: session
+
+export async function whoAmI(): Promise<string | null> {
+  const r = await fetch('session')
+  if (!r.ok) throw new ApiError('offline', "The server can't be reached.")
+  return (await r.json()).user || null
+}
+/** The password is turned into a token here and goes no further. */
+export async function signIn(user: string, password: string): Promise<void> {
+  const letters = 'abcdefghijklmnopqrstuvwxyz0123456789'
+  const s = Array.from(crypto.getRandomValues(new Uint8Array(20)), (b) => letters[b % 36]).join('')
+  let r: Response
+  try { r = await fetch('session', { method: 'POST', headers: { 'X-Needle': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ u: user, t: md5(password + s), s }) }) } catch { throw new ApiError('offline', "This page's own server can't be reached.") }
+  if (r.ok) return
+  if (r.status === 401) throw new ApiError('signedOut', "That name and password don't fit.")
+  throw new ApiError('refused', r.status === 502 ? "Navidrome doesn't answer. Check NAVIDROME_URL and that it's running." : 'The server refused the sign-in.')
+}
+export const signOut = () => fetch('session', { method: 'DELETE', headers: { 'X-Needle': '1' } })
+
+// MARK: library
+
+type Raw = Record<string, unknown>
+const text = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '')
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+
+const toSong = (r: Raw): Song => ({
+  id: text(r.id), title: text(r.title) || 'Untitled', artist: text(r.displayArtist) || text(r.artist) || 'Unknown artist', artistId: text(r.artistId), album: text(r.album), albumId: text(r.albumId),
+  track: num(r.track), disc: num(r.discNumber) || 1, year: num(r.year), seconds: num(r.duration),
+  suffix: text(r.suffix).toLowerCase(), type: text(r.contentType), kbps: num(r.bitRate), hertz: num(r.samplingRate), bits: num(r.bitDepth), bytes: num(r.size),
+})
+export type PlainAlbum = Omit<Album, 'songs' | 'seconds'>
+const toAlbum = (r: Raw): PlainAlbum => ({
+  id: text(r.id), name: text(r.name) || 'Untitled', artist: text(r.displayArtist) || text(r.artist) || 'Unknown artist', artistId: text(r.artistId), cover: text(r.coverArt), year: num(r.year), created: text(r.created),
+})
+
+/** Pages of a list, four at a time, until one isn't full. */
+async function pages<T>(size: number, page: (offset: number) => Promise<T[]>, progress?: (n: number) => void): Promise<T[]> {
+  const all: T[] = []
+  for (let at = 0; ; at += size * 4) {
+    const some = await Promise.all([0, 1, 2, 3].map((i) => (at === 0 && i > 0 ? Promise.resolve(null) : page(at + i * size))))
+    for (const p of some) if (p) all.push(...p)
+    progress?.(all.length)
+    // The first page alone answers most libraries' question whether there's more.
+    if (at === 0) { if (some[0]!.length < size) return all; at = size - size * 4; continue }
+    if (some.some((p) => p!.length < size)) return all
+  }
+}
+
+export async function lastScan(): Promise<string> {
+  const r = await call<{ scanStatus?: { lastScan?: string; count?: number } }>('getScanStatus')
+  return `${r.scanStatus?.lastScan ?? ''} ${r.scanStatus?.count ?? ''}`
+}
+export async function library(progress: (songs: number) => void): Promise<{ songs: Song[]; albums: PlainAlbum[] }> {
+  const [songs, albums] = await Promise.all([
+    pages(500, async (o) => (await call<{ searchResult3?: { song?: Raw[] } }>('search3', { query: '', songCount: 500, songOffset: o, albumCount: 0, artistCount: 0 })).searchResult3?.song?.map(toSong) ?? [], progress),
+    pages(500, async (o) => (await call<{ albumList2?: { album?: Raw[] } }>('getAlbumList2', { type: 'alphabeticalByName', size: 500, offset: o })).albumList2?.album?.map(toAlbum) ?? []),
+  ])
+  return { songs, albums }
+}
+
+// MARK: playlists
+
+export interface ServerList { id: string; name: string; changed: string; count: number; readOnly: boolean }
+export interface Version { id: string; name: string; songs: string[]; changed: string }
+const readOnly = (r: Raw, user: string) => r.readonly === true || (text(r.owner) !== '' && text(r.owner).toLowerCase() !== user.toLowerCase())
+
+export async function playlists(user: string): Promise<ServerList[]> {
+  const r = await call<{ playlists?: { playlist?: Raw[] } }>('getPlaylists')
+  return (r.playlists?.playlist ?? []).map((p) => ({ id: text(p.id), name: text(p.name), changed: text(p.changed), count: num(p.songCount), readOnly: readOnly(p, user) }))
+}
+const version = (p: Raw): Version => ({ id: text(p.id), name: text(p.name), changed: text(p.changed), songs: ((p.entry as Raw[] | undefined) ?? []).map((e) => text(e.id)) })
+export const playlist = async (id: string) => version((await call<{ playlist: Raw }>('getPlaylist', { id })).playlist)
+export const createPlaylist = async (name: string, songs: readonly string[]) => version((await call<{ playlist: Raw }>('createPlaylist', { name, songId: songs }, true)).playlist)
+export const replacePlaylist = (id: string, songs: readonly string[]) => call('createPlaylist', { playlistId: id, songId: songs }, true)
+export const updatePlaylist = (id: string, change: { name?: string; add?: readonly string[]; remove?: readonly number[] }) =>
+  call('updatePlaylist', { playlistId: id, ...(change.name === undefined ? {} : { name: change.name }), songIdToAdd: change.add ?? [], songIndexToRemove: change.remove ?? [] }, true)
+export const deletePlaylist = (id: string) => call('deletePlaylist', { id }, true)
+
+export const coverAddress = (id: string, size: number) => `rest/getCoverArt?id=${encodeURIComponent(id)}&size=${size}`
