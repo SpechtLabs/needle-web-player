@@ -1,0 +1,15 @@
+# Changelog
+
+## 0.1.0 (2026-12-30)
+
+
+### Features
+
+* **server:** forward an allowlist of calls to Navidrome ([c3d0601](https://github.com/SpechtLabs/needle-web-player/commit/c3d0601e393712de39a6a1eb4813ecda9dcdd8f6))
+* sign in through the proxy, and build, check and release like sleeve ([#2](https://github.com/SpechtLabs/needle-web-player/issues/2)) ([b3b65e3](https://github.com/SpechtLabs/needle-web-player/commit/b3b65e33d4510afca45a4acea041a614165529ac))
+* **web:** the player ([e9db91e](https://github.com/SpechtLabs/needle-web-player/commit/e9db91eb60bcc83778a31a1b2b19ecd331b95dc3))
+
+
+### Bug Fixes
+
+* **web:** keep everything on small windows and large text ([e2ae3e2](https://github.com/SpechtLabs/needle-web-player/commit/e2ae3e2609ce7b074dbe1ace9fe132c5ff46d370))
