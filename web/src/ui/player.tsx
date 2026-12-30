@@ -84,7 +84,7 @@ export function Dock() {
   return <section class={`dock ${g.class}`} style={g.style} aria-label="Now playing">
     <button type="button" class="dock-art" aria-label="Open now playing" title="Now playing (P)" onClick={openPlayer}><Cover id={a?.cover ?? ''} name={a?.name} size={480} eager /></button>
     <div class="dock-main"><div class="names"><span class="title big-title">{s.title}</span><span class="artist">{s.artist}</span></div><SeekBar /><Transport /></div>
-    <div class="dock-next"><a href="#/queue">Up next<span>{q.added.length ? count(q.added.length, 'song') + ' queued' : ''}</span><Icon name="right" /></a>{coming.map((e) => <button key={e.key} type="button" aria-label={`Play ${e.song.title}`} onClick={() => M.jump(e.key)}><Cover id={M.library.value.coverOf(e.song)} /><span class="names"><span class="title"><span>{e.song.title}</span></span><span class="artist">{e.song.artist}</span></span></button>)}</div>
+    <div class="dock-next"><a href="#/queue">Up next<span>{q.added.length ? count(q.added.length, 'song') + ' queued' : ''}</span><Icon name="right" /></a>{coming.map((e) => <button key={e.key} type="button" onClick={() => M.jump(e.key)}><Cover id={M.library.value.coverOf(e.song)} /><span class="names"><span class="title"><span>{e.song.title}</span></span><span class="artist">{e.song.artist}</span></span></button>)}</div>
     <IconButton icon="queue" label="Queue" class="dock-queue" onClick={() => open('queue')} />
   </section>
 }
@@ -92,7 +92,7 @@ export function Mini() {
   const s = M.song.value, a = album(), g = groundOf(a?.cover ?? '')
   if (!s) return null
   return <section class={`mini ${g.class}`} style={{ ...g.style, '--p': `${s.seconds ? Math.min(100, (M.player.time.value / s.seconds) * 100) : 0}%` }} aria-label="Now playing">
-    <button type="button" class="mini-song" aria-label={`${s.title}, ${s.artist}. Open now playing`} onClick={openPlayer}><Cover id={a?.cover ?? ''} name={a?.name} /><span class="names"><span class="title"><span>{s.title}</span></span><span class="artist">{s.artist}</span></span></button>
+    <button type="button" class="mini-song" onClick={openPlayer}><Cover id={a?.cover ?? ''} name={a?.name} /><span class="names"><span class="title"><span>{s.title}</span></span><span class="artist">{s.artist}</span></span><span class="hidden">Open now playing</span></button>
     <IconButton icon={M.player.playing.value ? 'pause' : 'play'} label={M.player.playing.value ? 'Pause' : 'Play'} onClick={M.toggle} />
     <IconButton icon="next" label="Next song" onClick={M.skip} />
   </section>

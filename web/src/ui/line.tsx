@@ -2,17 +2,17 @@ import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import type { Song } from '../library.ts'
 import { addToList, isNow, library, list, message, queue, undo } from '../model.ts'
 import { at } from '../route.ts'
-import { clock, count, spoken } from '../say.ts'
+import { clock, count } from '../say.ts'
 import { dragFrom, wasDragged } from './drag.tsx'
 import { Bars, Icon } from './icons.tsx'
 import { isTouch, keyName, mod, rem, shape } from './look.ts'
 import { reveal, useWindow } from './list.tsx'
 import { showMenu, songItems } from './menu.tsx'
 import { Cover } from './parts.tsx'
-import { chosen, current, cursor, enter, escape, found, isSearching, isTyping, lineOf, perform, picked, primary, step, takesKeyboard, type, type Verb } from './typing.ts'
+import { chosen, current, cursor, enter, escape, found, isSearching, isTyping, lineOf, perform, picked, primary, saysInLine, step, takesKeyboard, type, type Verb } from './typing.ts'
 
 export function Line({ prompt, search }: { prompt: string; search?: boolean }) {
-  const input = useRef<HTMLInputElement>(null), m = message.value, n = found.value.length
+  const input = useRef<HTMLInputElement>(null), m = saysInLine.value ? message.value : null, n = found.value.length
   useLayoutEffect(() => { if (takesKeyboard()) input.current?.focus() }, [])
   const key = (e: KeyboardEvent) => {
     // While an input method puts a word together, as for Japanese, the keys belong to it.
@@ -57,18 +57,19 @@ export function Results() {
   return <div class="songs hits" id="results" ref={box} role="listbox" aria-label="Found songs" aria-multiselectable="true" style={{ '--row': `${row}px`, height: `${all.length * row}px` }} onPointerDown={(e) => { if (e.pointerType === 'mouse') e.preventDefault() }}>
     {all.slice(from, to).map((s, k) => {
       const i = from + k, on = i === here, note = status(s)
-      return <div key={s.id} id={`hit-${s.id}`} role="option" aria-selected={on || picked.value.has(s.id)} aria-label={[s.title, s.artist, s.album, spoken(s.seconds), note].filter(Boolean).join(', ')}
+      return <div key={s.id} id={`hit-${s.id}`} role="option" aria-selected={on || picked.value.has(s.id)}
         class={`row${isNow(s.id) ? ' now' : ''}${on ? ' on' : ''}${picked.value.has(s.id) ? ' picked' : ''}`} style={{ top: `${i * row}px` }}
-        onPointerDown={(e) => { if (!(e.target as Element).closest('button')) dragFrom(e, () => { const c = chosen(s); return { label: c.length === 1 ? s.title : `${c.length} songs`, songs: c.map((x) => x.id), from: 'hits', keys: [] } }) }}
+        onPointerDown={(e) => { if (!(e.target as Element).closest('.hit-does')) dragFrom(e, () => { const c = chosen(s); return { label: c.length === 1 ? s.title : `${c.length} songs`, songs: c.map((x) => x.id), from: 'hits', keys: [] } }) }}
         onContextMenu={(e) => { if (isTouch.value && e.button !== 2) { e.preventDefault(); return } showMenu(s.title, songItems(chosen(s)), e) }}
         onClick={(e) => { if (wasDragged()) return; cursor.value = i; if (mod(e)) { const p = new Set(picked.value); if (!p.delete(s.id)) p.add(s.id); picked.value = p } else perform(main, chosen(s)) }}>
         <Cover id={library.value.coverOf(s)} />
         <span class="names"><span class="title">{isNow(s.id) && <Bars />}<span>{s.title}</span></span><span class="artist">{s.artist} · {s.album}</span></span>
         {note && <span class="status">{note}</span>}
         <span class="time">{clock(s.seconds)}</span>
-        <span class="hit-does">
-          {main !== 'play' && <button type="button" tabIndex={-1} class="icon-button quiet" aria-label={`Play ${s.title}`} title={`Play now (${keyName.alt}↩)`} onClick={(e) => { e.stopPropagation(); perform('play', [s]) }}><Icon name="play" /></button>}
-          <button type="button" tabIndex={-1} class="chip" title={main === 'play' ? `Play next (${keyName.mod}↩)` : `${doing} (↩)`} onClick={(e) => { e.stopPropagation(); perform(main === 'play' ? 'next' : main, chosen(s)) }}>{main === 'play' ? 'Next' : doing}</button>
+        {/* For the pointer only: the same things have keys in the line, and a menu. */}
+        <span class="hit-does" aria-hidden="true">
+          {main !== 'play' && <span class="icon-button quiet" title={`Play now (${keyName.alt}↩)`} onClick={(e) => { e.stopPropagation(); perform('play', [s]) }}><Icon name="play" /></span>}
+          <span class="chip" title={main === 'play' ? `Play next (${keyName.mod}↩)` : `${doing} (↩)`} onClick={(e) => { e.stopPropagation(); perform(main === 'play' ? 'next' : main, chosen(s)) }}>{main === 'play' ? 'Next' : doing}</span>
         </span>
       </div>
     })}

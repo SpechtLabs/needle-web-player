@@ -2,7 +2,7 @@
 import { computed, effect, signal } from '@preact/signals'
 import type { Song } from '../library.ts'
 import { addToList, addToQueue, library, list, message, playNext, playNow } from '../model.ts'
-import { at, open, pageKey } from '../route.ts'
+import { at, open, pageKey, showsPlayer } from '../route.ts'
 
 export type Verb = 'add' | 'next' | 'queue' | 'play'
 export const text = signal('')
@@ -21,6 +21,8 @@ export const lineOf = computed<'list' | 'queue' | 'search' | null>(() => {
   if (page === 'playlist') { const l = list(id); return l && !l.readOnly ? 'list' : null }
   return page === 'queue' ? 'queue' : page === 'search' ? 'search' : null
 })
+/** What just happened is said where somebody types. Otherwise it's said at the foot of the page. */
+export const saysInLine = computed(() => lineOf.value !== null && !showsPlayer.value && (isTyping.value || lineOf.value !== 'search'))
 export const primary = computed<Verb>(() => (lineOf.value === 'list' ? 'add' : lineOf.value === 'queue' ? 'queue' : 'play'))
 const typed = computed(() => (lineOf.value === 'search' ? searchText.value : text.value))
 export const isSearching = computed(() => lineOf.value !== null && typed.value.trim() !== '')

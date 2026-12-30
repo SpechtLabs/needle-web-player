@@ -13,7 +13,9 @@ export async function startDemo({ port = 4598, mockPort = 4599, extra = 0, playl
   let log = ''
   server.stdout.on('data', (d) => { log += d; if (show) process.stdout.write(d) })
   for (let i = 0; ; i++) { try { if ((await fetch(`${url}/healthz`)).ok) break } catch { if (i > 50) throw new Error('the server does not start') } await new Promise((r) => setTimeout(r, 100)) }
-  return { url, mock, log: () => log, stop: async () => { server.kill(); await mock.close() } }
+  // The mock may have been swapped for another one meanwhile.
+  const demo: Demo = { url, mock, log: () => log, stop: async () => { server.kill(); await demo.mock.close() } }
+  return demo
 }
 if (import.meta.main) {
   const d = await startDemo({ show: true, extra: Number(process.env.MOCK_EXTRA_SONGS ?? 0) })

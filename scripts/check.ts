@@ -109,6 +109,7 @@ check('the queue keeps its order, and a found song is an interruption', async ()
   await p.evaluate(() => (window as never as Win).needle.player.seek(9999))
   await until('the queue goes on', async () => (await queue(p)).now === 'so-1-4')
   await p.getByRole('button', { name: 'Clear', exact: true }).click(); assert.equal((await queue(p)).added.length, 0)
+  assert.equal(await p.getByRole('button', { name: 'Undo' }).count(), 1)
   await p.getByRole('button', { name: 'Undo' }).click(); assert.equal((await queue(p)).added.length, 3)
   await p.reload(); await p.waitForSelector('.column-now')
   assert.deepEqual(await queue(p), { now: 'so-1-4', added: ['so-1-3', 'so-1-2', 'so-1-5'], rest })
@@ -126,21 +127,18 @@ check('songs that run into each other', async () => {
   })
   await p.locator('.body .row-main').first().click()
   await until('the third song', async () => (await queue(p)).now === 'so-20-3', 25000); await p.waitForTimeout(700)
-  const joins = await p.evaluate(() => {
-    const { heard, rate } = window as never as { heard: number[]; rate: number }, block = Math.round(rate / 1000), out: string[] = []
-    const start = heard.findIndex((v) => Math.abs(v) > 0.01)
-    let quiet = 0
-    const usual = Math.max(...heard.slice(start + rate, start + rate * 3).map(Math.abs))
-    for (let i = start; i < heard.length - block; i += block) {
-      const top = Math.max(...heard.slice(i, i + block * 6).map(Math.abs))
-      if (top < 0.004) quiet++; else { if (quiet) out.push(`${quiet} ms of silence at ${((i - start) / rate).toFixed(2)} s`); quiet = 0 }
-      if (top > usual * 1.25) { out.push(`both sound at ${((i - start) / rate).toFixed(3)} s`); i += block * 100 }
-    }
+  console.log('    lead:', await p.evaluate(() => (window as never as { needle: { player: { lead: number } } }).needle.player.lead.toFixed(3)))
+  const found = await p.evaluate(() => {
+    const { heard, rate } = window as never as { heard: number[]; rate: number }, out: { ms: number; at: number; what: string }[] = []
+    const start = heard.findIndex((v) => Math.abs(v) > 0.01), usual = heard.slice(start + rate, start + rate * 4).reduce((a, v) => Math.max(a, Math.abs(v)), 0)
+    // The tone is never exactly nothing for longer than a sample, so a run of zeros is a gap.
+    for (let i = start, zeros = 0; i < heard.length; i++) { if (heard[i] === 0) { zeros++; continue } if (zeros > 8) out.push({ ms: (zeros / rate) * 1000, at: (i - start) / rate, what: 'silence' }); zeros = 0 }
+    let loud = 0, since = 0
+    for (let i = start; i < heard.length; i++) { if (Math.abs(heard[i]!) > usual * 1.02) { if (!loud) since = i; loud = i } else if (loud && i - loud > rate / 50) { out.push({ ms: ((loud - since) / rate) * 1000, at: (since - start) / rate, what: 'both at once' }); loud = 0 } }
     return out
   })
-  console.log('    joins:', joins.length ? joins.join('; ') : 'no silence of a millisecond or more')
-  const worst = Math.max(0, ...joins.map((j) => Number(/^(\d+) ms/.exec(j)?.[1] ?? 0)))
-  assert.ok(worst < 80, `a gap of ${worst} ms`)
+  console.log(`    joins: ${found.length ? found.map((f) => `${f.ms.toFixed(1)} ms of ${f.what} at ${f.at.toFixed(2)} s`).join('; ') : 'nothing found'}`)
+  assert.ok(found.every((f) => f.ms < 60))
   await p.context().close()
 })
 
@@ -174,10 +172,22 @@ check('deleting can be taken back for a few seconds', async () => {
   await p.context().close()
 })
 
-check('a touch adds, and a long press drags', async () => {
+check('a touch adds, a long press drags, and a swipe scrolls', async () => {
   const p = await open('phone', '/playlist/pl-2')
   await p.locator('.line input').tap(); await p.keyboard.type('dynamo'); await p.locator('.hits .chip').first().tap()
   await until('added', () => there('pl-2').at(-1) === 'Dynamo')
+  // Real touches, through the browser's own protocol.
+  const c = await p.context().newCDPSession(p), touch = (type: string, x: number, y: number) => c.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+  await p.evaluate(() => { (document.activeElement as HTMLElement).blur(); location.hash = '/playlist/pl-1' }); await p.waitForTimeout(400)
+  const top = () => p.evaluate(() => document.querySelector('.scroll')!.scrollTop), row = p.locator('.body .row'), old = await titles(p)
+  let r = (await row.nth(1).boundingBox())!
+  await touch('touchStart', 150, r.y + 20); for (let i = 1; i <= 8; i++) await touch('touchMove', 150, r.y + 20 - i * 25); await touch('touchEnd', 0, 0)
+  await until('scrolled', async () => (await top()) > 100); await p.waitForTimeout(600)
+  assert.deepEqual(await titles(p).then((t) => t.slice(0, 3)), old.slice(0, 3)); assert.equal((await queue(p)).now, undefined)
+  const still = await top(); r = (await row.nth(2).boundingBox())!
+  await touch('touchStart', 150, r.y + 20); await p.waitForTimeout(500); for (let i = 1; i <= 8; i++) await touch('touchMove', 150, r.y + 20 + i * 16)
+  await p.locator('.drop-line').waitFor(); await touch('touchEnd', 0, 0)
+  await until('moved', async () => (await titles(p))[2] === old[3]); assert.equal(await top(), still); assert.equal((await queue(p)).now, undefined)
   await p.context().close()
 })
 

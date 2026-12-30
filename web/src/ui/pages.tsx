@@ -81,7 +81,7 @@ function Tile({ to, title, sub, art, play, now }: { to: string; title: string; s
 }
 const ListTile = ({ list: l }: { list: M.List }) => <Tile to={href('playlist', l.id)} title={l.name} sub={count(l.songs.length, 'song')} art={<Mosaic songs={l.songs} name={l.name} />} play={() => M.put(M.listSource(l), l.songs)} now={M.isOn('playlist', l.id)} />
 export const AlbumTile = ({ album: a, year }: { album: Album; year?: boolean }) => <Tile to={href('album', a.id)} title={a.name} sub={year ? String(a.year || '') : a.artist} art={<Cover id={a.cover} name={a.name} size={480} />} play={() => M.put(M.albumSource(a), ids(a.songs))} now={M.isOn('album', a.id)} />
-const SmallSong = ({ song: s }: { song: Song }) => <button type="button" class={M.isNow(s.id) ? 'small-song now' : 'small-song'} aria-label={`Play ${s.title}, ${s.artist}`} onClick={() => M.playNow(s.id)}><Cover id={M.library.value.coverOf(s)} /><span class="names"><span class="title">{M.isNow(s.id) && <Bars still={!M.player.playing.value} />}<span>{s.title}</span></span><span class="artist">{s.artist}</span></span></button>
+const SmallSong = ({ song: s }: { song: Song }) => <button type="button" class={M.isNow(s.id) ? 'small-song now' : 'small-song'} onClick={() => M.playNow(s.id)}><Cover id={M.library.value.coverOf(s)} /><span class="names"><span class="title">{M.isNow(s.id) && <Bars still={!M.player.playing.value} />}<span>{s.title}</span></span><span class="artist">{s.artist}</span></span></button>
 
 // MARK: playlists
 
@@ -193,9 +193,16 @@ function Sort<T extends string>({ value, options, onPick }: { value: T; options:
 function Letters({ names, row }: { names: readonly string[]; row: () => number }) {
   const first = useMemo(() => { const m = new Map<string, number>(); names.forEach((n, i) => { const c = n.normalize('NFKD').charAt(0).toUpperCase(), l = c >= 'A' && c <= 'Z' ? c : '#'; if (!m.has(l)) m.set(l, i) }); return m }, [names])
   const go = (l: string) => { const s = document.querySelector<HTMLElement>('.page .scroll'), list = s?.querySelector<HTMLElement>('.songs'), i = first.get(l); if (s && list && i !== undefined) s.scrollTop += list.getBoundingClientRect().top - s.getBoundingClientRect().top + i * row() - 8 }
-  const slide = (e: PointerEvent) => { if (e.buttons || e.pointerType === 'touch') { const l = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-l]')?.dataset.l; if (l) go(l) } }
+  const [on, set] = useState(0), all = [...first.keys()], to = (i: number) => { i = Math.max(0, Math.min(all.length - 1, i)); set(i); go(all[i]!) }
+  const slide = (e: PointerEvent) => { const r = (e.currentTarget as Element).getBoundingClientRect(); to(Math.floor(((e.clientY - r.top) / r.height) * all.length)) }
+  const key = (e: KeyboardEvent) => {
+    const i = { ArrowDown: on + 1, ArrowRight: on + 1, ArrowUp: on - 1, ArrowLeft: on - 1, Home: 0, End: all.length - 1 }[e.key] ?? all.indexOf(e.key.toUpperCase())
+    if (i >= 0 && !e.metaKey && !e.ctrlKey) { to(i); e.preventDefault(); e.stopPropagation() }
+  }
   if (names.length < 60) return null
-  return <nav class="letters" aria-label="Jump to a letter" onPointerDown={(e) => { (e.target as Element).releasePointerCapture?.(e.pointerId); slide(e) }} onPointerMove={slide}>{[...first.keys()].map((l) => <button key={l} type="button" data-l={l} onClick={() => go(l)}>{l}</button>)}</nav>
+  // One control instead of 26 small ones: a finger slides along it, the keyboard types a letter.
+  return <div class="letters" role="slider" tabIndex={0} aria-label="Jump to a letter" aria-orientation="vertical" aria-valuemin={1} aria-valuemax={all.length} aria-valuenow={on + 1} aria-valuetext={all[on]} onKeyDown={key}
+    onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); slide(e) }} onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) slide(e) }}>{all.map((l) => <span key={l} aria-hidden="true">{l}</span>)}</div>
 }
 
 type SongSort = 'title' | 'artist' | 'new'

@@ -10,7 +10,7 @@ import { isTouch, shape } from './look.ts'
 import { MenuLayer, showMenu } from './menu.tsx'
 import * as P from './pages.tsx'
 import { Column, Dock, Mini, PlayerPage } from './player.tsx'
-import { beginList, isTyping, lineOf } from './typing.ts'
+import { beginList, isTyping, saysInLine } from './typing.ts'
 
 function Current() {
   const { page, id } = at.value
@@ -62,7 +62,7 @@ function Tabs() {
 }
 /** What just happened, where no line is there to say it. The hidden copy is for screen readers and always there. */
 function Says() {
-  const m = M.message.value, inLine = lineOf.value !== null && !showsPlayer.value && (isTyping.value || lineOf.value !== 'search')
+  const m = M.message.value, inLine = saysInLine.value
   return <><div class="hidden" role="status">{m?.text}</div>
     {m && !inLine && <div class="toast"><span aria-hidden="true">{m.text}</span>{m.undo && <button type="button" class="chip" onClick={M.undo}>Undo</button>}{m.again && <button type="button" class="chip" onClick={() => M.addToList(m.again![0]!, m.again!.slice(1), undefined, true)}>Add again</button>}</div>}</>
 }

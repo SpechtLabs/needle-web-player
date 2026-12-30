@@ -58,7 +58,6 @@ export class Player {
     this.cancelHandover()
     const other = this.decks[1 - this.at]!
     if (other.song === song && other.stream && from === 0 && other.el.readyState > 0) { this.stop(this.deck); this.at = 1 - this.at } else { this.stop(other); this.fill(this.deck, song, from) }
-    this.upNext = null
     this.stream.value = this.deck.stream
     this.time.value = from
     if (play) this.play(); else { this.deck.el.pause(); this.playing.value = false }
@@ -98,9 +97,8 @@ export class Player {
   expect(song: Song | null) {
     if (song === this.upNext) return
     this.cancelHandover()
+    // What the other element holds stays for now: skipping makes it the song that plays a moment later.
     this.upNext = song
-    const other = this.decks[1 - this.at]!
-    if (other.song && other.song !== song) this.stop(other)
   }
 
   private get left() { const { el, song, stream } = this.deck; return (stream?.format === 'raw' && Number.isFinite(el.duration) ? el.duration : (song?.seconds ?? 0) - this.deck.from) - el.currentTime }
