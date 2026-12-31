@@ -127,6 +127,12 @@ export async function starred(): Promise<Record<string, number>> {
   return Object.fromEntries((r.starred2?.song ?? []).map((s) => [text(s.id), Date.parse(text(s.starred)) || 0]))
 }
 export const star = (on: boolean, ids: readonly string[]) => call(on ? 'star' : 'unstar', { id: ids }, true)
+/** Only those that have one. */
+export async function artistRatings(): Promise<Record<string, number>> {
+  const r = await call<{ artists?: { index?: { artist?: Raw[] }[] } }>('getArtists')
+  return Object.fromEntries((r.artists?.index ?? []).flatMap((i) => i.artist ?? []).filter((a) => num(a.userRating)).map((a) => [text(a.id), num(a.userRating)]))
+}
+/** A song or an artist. */
 export const rate = (id: string, rating: number) => call('setRating', { id, rating }, true)
 export const scrobble = (id: string, time: number) => call('scrobble', { id, time }, true)
 /** When the server counted a play of this song last. */

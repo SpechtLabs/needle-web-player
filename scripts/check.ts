@@ -210,6 +210,19 @@ check('hearts and ratings reach the server, and come from it', async () => {
   await p.context().close()
 })
 
+check('suggesting less, never and again', async () => {
+  const p = await open('laptop', '/'), song = p.locator('.shelf', { hasText: 'Picked for today' }).locator('.small-song').first()
+  await song.waitFor(); const name = await song.locator('.title').innerText(), pic = (n: string) => process.env.PICTURES ? p.screenshot({ path: `${process.env.PICTURES}/web-${n}.png` }) : null
+  const steer = async (what: string) => { await song.click({ button: 'right' }); await p.getByRole('menuitem', { name: 'Suggest' }).click(); await pic(what === 'Never' ? 'menu' : 'less'); await p.getByRole('menuitem', { name: `This song: ${what}` }).click() }
+  await steer('Never'); await until('one star', () => [...d.mock.ratings.values()].includes(1)); await until('gone from the picks', async () => (await song.locator('.title').innerText()) !== name)
+  const id = [...d.mock.ratings].find(([, n]) => n === 1)![0]
+  await pic('home'); await go(p, '/artist/' + d.mock.artistOf('so-1-1')); await p.getByRole('button', { name: /^Suggest .* more or less$/ }).click(); await pic('artist')
+  await p.getByRole('menuitem', { name: ': Less often' }).click(); await until('the artist too', () => d.mock.ratings.get(d.mock.artistOf('so-1-1')) === 2)
+  await go(p, '/settings'); const back = p.getByRole('button', { name: `Suggest ${name} again` }); await back.scrollIntoViewIfNeeded(); await pic('settings')
+  await back.click(); await until('taken back', () => !d.mock.ratings.has(id)); assert.equal(await back.count(), 0)
+  await p.context().close()
+})
+
 check('a play counts once it was heard for half its length, and only once', async () => {
   const p = await open('laptop', '/album/al-20'), n = d.mock.plays.length, began = Date.now()
   await p.locator('.body .row-main').first().click()

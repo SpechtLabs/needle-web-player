@@ -14,7 +14,7 @@ import { Bars, Icon } from './icons.tsx'
 import { Line, Results, hitsBelow } from './line.tsx'
 import { Note, SongList, type Row } from './list.tsx'
 import { groundOf, isMac, isTouch, keyName, shape } from './look.ts'
-import { listsItem, showMenu, songItems, type Item } from './menu.tsx'
+import { listsItem, showMenu, songItems, steerItems, type Item } from './menu.tsx'
 import { Button, Cover, coversOf, IconButton, Mosaic, PlayButtons } from './parts.tsx'
 import { beginList, forNew, found, isSearching, isTyping, searchText, wantLine } from './typing.ts'
 
@@ -61,6 +61,7 @@ export function Home() {
   const top = (last ? M.list(last) : undefined) ?? lists.find((l) => l.songs.length), news = useMemo(() => newest(lib.albums).slice(0, 12), [lib])
   const { picks } = M, mixed = picks.value.songs.flatMap((p) => { const song = lib.song(p.id); return song ? [{ song, reason: p.reason }] : [] }), knows = mixed.some((x) => x.reason.kind !== 'detour'), songs = mixed.map((x) => x.song)
   const loved = M.lovedSongs.value, albums = picks.value.albums.flatMap((p) => { const album = lib.album(p.id); return album ? [{ album, reason: p.reason }] : [] })
+  void M.steering.value
   useEffect(M.pick)
   // Playlists and albums that were on, without the one that stands on top already.
   const put = M.recentSources.value.filter((s) => s.id !== top?.id), there = new Set(put.map((s) => s.id)), heard = [...put.map((s) => s.id), ...recentAlbums(M.history.value, 12).filter((id) => !there.has(id))].slice(0, 12)
@@ -308,7 +309,7 @@ export function ArtistPage({ id }: { id: string }) {
   const a = M.library.value.artist(id), songs = useMemo(() => a?.albums.flatMap((x) => x.songs) ?? [], [a]), rows = useMemo(() => toRows(songs), [songs])
   if (!a) return M.state.value === 'ready' ? <Scroll class="pad"><Head title="This artist isn't in your library" /></Scroll> : null
   const source = { kind: 'artist', id: a.id, title: a.name } as const
-  return <Scroll class="pad"><Head title={a.name} meta={`${count(a.albums.length, 'album')} · ${sum(songs)}`}><PlayButtons empty={!songs.length} play={() => M.put(source, ids(songs))} mix={() => M.shuffle(source, ids(songs))} /></Head>
+  return <Scroll class="pad"><Head title={a.name} meta={`${count(a.albums.length, 'album')} · ${sum(songs)}`}><PlayButtons empty={!songs.length} play={() => M.put(source, ids(songs))} mix={() => M.shuffle(source, ids(songs))} /><IconButton icon="more" label={`Suggest ${a.name} more or less`} onClick={(e) => showMenu('Suggest', steerItems([], a), e)} /></Head>
     <div class="tiles">{a.albums.map((x) => <AlbumTile key={x.id} album={x} year />)}</div>
     <section class="shelf"><h2>Songs</h2><SongList rows={rows} label={`Songs by ${a.name}`} albums hideArtist={a.name} onOpen={(i) => M.put(source, ids(songs), i)} /></section></Scroll>
 }
@@ -340,6 +341,10 @@ export function Settings() {
     <section><h2>Server</h2><dl><dt>Signed in as</dt><dd>{M.user.value}</dd><dt>Library</dt><dd>{count(lib.songs.length, 'song')}, {count(lib.albums.length, 'album')}</dd><dt>State</dt><dd>{M.isOffline.value ? "Can't be reached" : M.waiting.value ? `${count(M.waiting.value, 'playlist')} still to send` : 'Connected'}</dd></dl>
       <p class="meta">needle writes your playlists, hearts, ratings and plays to the server. It changes nothing else there.</p>
       <div class="buttons">{isStraight() ? <a class="button" href="app/">Open Navidrome</a> : <Button onClick={() => void M.leave()}>Sign out</Button>}</div></section>
+    {M.never.value.artists.length + M.never.value.songs.length > 0 && <section><h2>Never suggested</h2><ul class="never">
+      {[...M.never.value.artists.map((a) => ({ id: a.id, name: a.name, note: 'Artist', back: () => M.steer([], a, 'neutral') })), ...M.never.value.songs.map((s) => ({ id: s.id, name: s.title, note: s.artist, back: () => M.steer([s.id], null, 'neutral') }))].map((x) =>
+        <li key={x.id}><span class="names"><b>{x.name}</b><small>{x.note}</small></span><button type="button" class="button" aria-label={`Suggest ${x.name} again`} onClick={x.back}>Suggest again</button></li>)}</ul>
+      <p class="meta">Your server keeps these as one star, so they count on all your devices.</p></section>}
     {shape.value !== 'phone' && <section><h2>Keys</h2><dl class="keys">{keys.map(([k, what]) => <Fragment key={k}><dt><kbd>{k}</kbd></dt><dd>{what}</dd></Fragment>)}</dl></section>}
   </Scroll>
 }

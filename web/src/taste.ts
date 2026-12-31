@@ -11,6 +11,8 @@ export interface Picks { songs: Pick[]; albums: Pick[] }
 export interface Evidence {
   library: Library; history: History; playlists: readonly (readonly string[])[]; loved: ReadonlySet<string>; now: number
   rating: (s: Song) => number
+  /** Stars somebody gave an artist. */
+  artist?: (id: string) => number
   /** When the library was read, and with it the server's numbers of plays. */
   read: number
 }
@@ -20,6 +22,8 @@ const dayLong = 86400e3
 const fading = 45
 /** After this many days half of a song's value is back. */
 const rests = 21
+/** How much is left of a song that's to be suggested less. */
+const less = 0.35
 
 const who = (s: Song, a: Album | undefined) => (s.people?.length ? s.people : [s.artistId || s.artist || a?.artistId || a?.artist || ''])
 const decadeOf = (s: Song, a: Album | undefined) => Math.floor((s.year || a?.year || 0) / 10)
@@ -59,11 +63,13 @@ export class Taste {
     // How much each song speaks for itself.
     const weight = new Map<string, number>(), own = new Map<string, number>()
     for (const p of h.plays) {
+      if (h.since && p.at >= h.since && p.at <= e.read) add(own, p.song, 1)
+      // What comes after the moment this is made for doesn't count yet.
+      if (p.at > now) continue
       add(weight, p.song, (p.whole ? 1 : 0.6) * faded(p.at))
       this.last.set(p.song, Math.max(this.last.get(p.song) ?? 0, p.at))
-      if (h.since && p.at >= h.since && p.at <= e.read) add(own, p.song, 1)
     }
-    for (const p of h.skips) add(weight, p.song, -0.4 * faded(p.at))
+    for (const p of h.skips) if (p.at <= now) add(weight, p.song, -0.4 * faded(p.at))
     for (const l of e.playlists) for (const id of l) add(weight, id, 0.7)
     for (const id of e.loved) add(weight, id, 2.5)
 
@@ -73,13 +79,18 @@ export class Taste {
       // Plays from other apps are only a number without a date, so they count less, and less the more there are. Our own are in that number as well.
       const n = (s.plays ?? 0) - (own.get(s.id) ?? 0), r = e.rating(s), genres = s.genres ?? [], d = decadeOf(s, a)
       if (n > 0) w += 0.35 * Math.log2(1 + n)
-      w += r === 5 ? 1.5 : r === 4 ? 0.8 : r === 1 || r === 2 ? -1.5 : 0
+      w += r === 5 ? 1.5 : r === 4 ? 0.8 : r === 2 ? -0.8 : r === 1 ? -1.5 : 0
       for (const x of who(s, a)) { add(often.artist, x, 1); if (w) add(this.artists, x, w) }
       for (const x of genres) { add(often.genre, x, 1); if (w) add(this.genres, x, w / genres.length) }
       if (d) { add(often.decade, d, 1); if (w) add(this.decades, d, w) }
     }
-    this.isInformed = [...this.artists.values()].some((v) => v > 0)
     level(this.artists, (k) => often.artist.get(k) ?? 1); level(this.genres, (k) => often.genre.get(k) ?? 1); level(this.decades, (k) => often.decade.get(k) ?? 1)
+    // Somebody said so themselves. That weighs more than what they happened to play.
+    for (const a of often.artist.keys()) {
+      const by = { 5: 0.6, 4: 0.3, 2: -0.3 }[e.artist?.(a) ?? 0]
+      if (by) this.artists.set(a, Math.max(-1, Math.min(1, (this.artists.get(a) ?? 0) + by)))
+    }
+    this.isInformed = [...this.artists.values()].some((v) => v > 0)
 
     // Who shares playlists with artists that are liked.
     const seats = new Map<string, { sum: number; n: number }>(), liked = (a: string) => Math.max(0, this.artists.get(a) ?? 0)
@@ -104,29 +115,36 @@ export class Taste {
     return { score: parts[0]![0] + parts[1]![0] + parts[2]![0] + 0.1 * (this.decades.get(decadeOf(s, a)) ?? 0), reason: best[0] > 0 ? best[1] : { kind: 'detour' } }
   }
 
+  /** 0 for never, less than 1 for less. The song and everybody who plays on it count. */
+  private welcome(s: Song, a: Album | undefined) {
+    const r = [this.e.rating(s), ...who(s, a).map((x) => this.e.artist?.(x) ?? 0)]
+    return r.includes(1) ? 0 : r.reduce((n, x) => (x === 2 ? n * less : n), 1)
+  }
+
   /** 0 right after a play, near 1 once it has rested. Something never heard is a little more than that. */
   private appetite(id: string) { const at = this.last.get(id); return at === undefined ? 1.15 : 1 - 0.5 ** (Math.max(0, this.e.now - at) / dayLong / rests) }
 
   /** The same all day, another choice tomorrow. */
   picks(count = 25, albumCount = 12): Picks {
-    const { library: lib, now, loved, rating } = this.e, day = Math.floor((now - new Date(now).getTimezoneOffset() * 60e3) / dayLong)
-    interface Candidate { song: Song; who: string; fits: number; score: number; reason: Reason }
+    const { library: lib, now, loved } = this.e, day = Math.floor((now - new Date(now).getTimezoneOffset() * 60e3) / dayLong)
+    interface Candidate { song: Song; who: string; fits: number; open: number; score: number; reason: Reason }
     let pool: Candidate[] = []
     const shelf: { album: Album; score: number; reason: Reason }[] = []
     for (const a of lib.albums) {
-      let sum = 0, heard = 0, best: { score: number; reason: Reason } | undefined
+      let sum = 0, heard = 0, chances = 0, best: { score: number; reason: Reason } | undefined
       // Three months after it came into the library an album isn't news any more.
       const born = Date.parse(a.created), news = Number.isNaN(born) ? 0 : Math.max(0, 1 - Math.max(0, now - born) / dayLong / 90)
       for (const s of a.songs) {
-        const f = this.fit(s, a), r = rating(s)
+        const f = this.fit(s, a), open = this.welcome(s, a)
+        chances += open
         sum += f.score
         if (!best || f.score > best.score) best = f
         if (this.last.has(s.id) || s.plays) heard++
-        if (r === 1 || r === 2) continue
-        const known = this.last.has(s.id) || loved.has(s.id)
-        pool.push({ song: s, who: who(s, a)[0]!, fits: f.score, score: (f.score + 0.12 * news + 0.25) * this.appetite(s.id) * (0.75 + 0.5 * chance(s.id, day)), reason: known && f.score > 0 ? { kind: 'again' } : news > 0.3 && f.score > 0.1 ? { kind: 'fresh' } : f.reason })
+        if (!open) continue
+        const known = this.last.has(s.id) || loved.has(s.id), value = f.score + 0.12 * news + 0.25
+        pool.push({ song: s, who: who(s, a)[0]!, fits: f.score, open, score: (value > 0 ? value * open : value) * this.appetite(s.id) * (0.75 + 0.5 * chance(s.id, day)), reason: known && f.score > 0 ? { kind: 'again' } : news > 0.3 && f.score > 0.1 ? { kind: 'fresh' } : f.reason })
       }
-      if (best && heard * 4 <= a.songs.length) shelf.push({ album: a, score: sum / a.songs.length + 0.3 * news + 0.15 * chance(a.id, day), reason: news > 0.3 ? { kind: 'fresh' } : best.reason })
+      if (best && chances && heard * 4 <= a.songs.length) shelf.push({ album: a, score: sum / a.songs.length + 0.3 * news + 0.15 * chance(a.id, day) - 0.5 * (1 - chances / a.songs.length), reason: news > 0.3 ? { kind: 'fresh' } : best.reason })
     }
     // Interludes and hour-long mixes don't belong between songs, unless there's hardly anything else.
     const proper = pool.filter((x) => !x.song.seconds || (x.song.seconds >= 75 && x.song.seconds <= 1200))
@@ -138,13 +156,13 @@ export class Taste {
     let picked: { pick: Pick; who: string }[] = []
     for (let loose = 1; loose <= 4 && picked.length < count - detours; loose++) for (const x of pool) {
       if (picked.length >= count - detours) break
-      if (taken.has(x.song.id) || (byArtist.get(x.who) ?? 0) >= 2 * loose || (byAlbum.get(x.song.albumId) ?? 0) >= loose) continue
+      if (taken.has(x.song.id) || (byArtist.get(x.who) ?? 0) >= (this.e.artist?.(x.who) === 2 ? 1 : 2 * loose) || (byAlbum.get(x.song.albumId) ?? 0) >= loose) continue
       add(byArtist, x.who, 1); add(byAlbum, x.song.albumId, 1); taken.add(x.song.id)
       picked.push({ pick: { id: x.song.id, reason: this.isInformed ? x.reason : { kind: 'detour' } }, who: x.who })
     }
     // A few from elsewhere: never heard, by artists that don't score. Otherwise taste only ever confirms itself.
     const usual = new Set(picked.map((p) => p.who)), others = new Set<string>()
-    if (detours) for (const { x } of pool.filter((x) => !this.last.has(x.song.id) && !taken.has(x.song.id) && x.fits > -0.2).map((x) => ({ x, luck: chance(x.song.id, day + 7) })).sort((a, b) => b.luck - a.luck)) {
+    if (detours) for (const { x } of pool.filter((x) => !this.last.has(x.song.id) && !taken.has(x.song.id) && x.fits > -0.2 && x.open === 1).map((x) => ({ x, luck: chance(x.song.id, day + 7) })).sort((a, b) => b.luck - a.luck)) {
       if (others.size >= detours) break
       if (usual.has(x.who) || others.has(x.who)) continue
       others.add(x.who)

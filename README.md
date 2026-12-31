@@ -40,7 +40,7 @@ and `USER_HEADER=Tailscale-User-Login`. Only the proxy may be able to reach the 
 
 ## What it lets through
 
-The server hands out the page and forwards a short list of calls: reading, streaming, covers, making, changing and deleting playlists, and a song's heart, rating and plays. Everything else gets a 403, so no shares, users or settings. The list is in `server/proxy.go`.
+The server hands out the page and forwards a short list of calls: reading, streaming, covers, making, changing and deleting playlists, a song's heart, rating and plays, and an artist's rating. Everything else gets a 403, so no shares, users or settings. The list is in `server/proxy.go`.
 
 Your password never leaves the browser. The page makes a Subsonic token and salt from it, and the server keeps those in an HttpOnly cookie that scripts can't read. That token works like a password until you change yours. Logs hold the path of a call, never its parameters.
 

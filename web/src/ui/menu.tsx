@@ -1,14 +1,15 @@
 import { signal } from '@preact/signals'
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import type { Song } from '../library.ts'
-import { addToList, addToQueue, isLoved, library, lists, love, playNext, playNow, rate, rating } from '../model.ts'
+import { addToList, addToQueue, artistRating, isLoved, library, lists, love, playNext, playNow, rate, rating, steer } from '../model.ts'
 import { open } from '../route.ts'
 import { count } from '../say.ts'
+import { steerState, type Steer } from '../steer.ts'
 import { Icon } from './icons.tsx'
 import { shape } from './look.ts'
 import { beginList } from './typing.ts'
 
-export interface Item { label: string; act?: () => void; items?: Item[]; line?: boolean; off?: boolean; /** One of several to choose from. */ on?: boolean }
+export interface Item { label: string; act?: () => void; items?: Item[]; line?: boolean; off?: boolean; /** One of several to choose from. */ on?: boolean; /** Only says what the next ones are about. */ head?: boolean; /** In full, where the label alone could mean several. */ name?: string }
 interface Shown { title: string; items: Item[]; x: number; y: number; from: Element | null; right?: boolean }
 const shown = signal<Shown | null>(null)
 
@@ -24,14 +25,24 @@ export const hideMenu = () => { const f = shown.value?.from; shown.value = null;
 export function songItems(songs: readonly Song[], isOn = false): Item[] {
   const ids = songs.map((s) => s.id), one = songs.length === 1 ? songs[0]! : null, loved = ids.every(isLoved)
   // One item that opens, so that nothing about stars stands on a page.
-  const all = new Set(ids.map(rating)), stars = all.size === 1 ? [...all][0]! : -1
+  const all = new Set(ids.map(rating)), stars = all.size === 1 ? [...all][0]! : -1, by = new Set(songs.map((s) => s.people?.[0] ?? s.artistId).filter(Boolean))
   return [
     ...(isOn ? [] : [...(one ? [{ label: 'Play now', act: () => playNow(one.id) }] : []), { label: 'Play next', act: () => playNext(ids) }, { label: 'Add to queue', act: () => addToQueue(ids) }]),
     { label: loved ? 'Remove from Favorites' : 'Add to Favorites', line: !isOn, act: () => love(ids, !loved) },
     { label: stars > 0 ? `Rating: ${count(stars, 'star')}` : 'Rating', items: [5, 4, 3, 2, 1, 0].map((n) => ({ label: n ? count(n, 'star') : 'None', on: stars === n, line: !n, act: () => rate(ids, n) })) },
+    { label: 'Suggest', items: steerItems(ids, by.size === 1 ? { id: [...by][0]!, name: library.value.artist([...by][0]!)?.name ?? songs[0]!.artist } : null) },
     listsItem(ids),
     ...(one ? [{ label: 'Go to album', line: true, off: !library.value.album(one.albumId), act: () => open('album', one.albumId) }, { label: 'Go to artist', act: () => { const a = library.value.album(one.albumId); const id = library.value.artist(one.artistId) ? one.artistId : a?.artistId; if (id) open('artist', id) } }] : []),
   ]
+}
+/** More often, less often or never, for songs and for an artist. */
+export function steerItems(ids: readonly string[], artist: { id: string; name: string } | null): Item[] {
+  const part = (what: string, stars: number, act: (to: Steer) => void): Item[] => {
+    const state = steerState(stars), item = (label: string, to: Steer, off = false): Item => ({ label, name: `${what}: ${label}`, off, act: () => act(to) })
+    return [{ label: state ? `${what}: ${state}` : what, head: true }, item('More often', 'more', stars === 5), item('Less often', 'less', stars === 2), stars === 1 ? item('Suggest again', 'neutral') : item('Never', 'never')]
+  }
+  const all = new Set(ids.map(rating))
+  return [...(ids.length ? part(ids.length === 1 ? 'This song' : 'These songs', all.size === 1 ? [...all][0]! : 0, (to) => steer(ids, null, to)) : []), ...(artist ? part(artist.name, artistRating(artist.id), (to) => steer([], artist, to)) : [])]
 }
 export const listsItem = (ids: readonly string[]): Item => ({
   label: 'Add to playlist', items: [{ label: 'New playlist', act: () => beginList(ids) }, ...lists.value.filter((l) => !l.readOnly).map((l, i) => ({ label: l.name, line: i === 0, act: () => addToList(l.id, ids) }))],
@@ -63,7 +74,7 @@ export function MenuLayer() {
   return <div class="veil" onPointerDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); hideMenu() } }} onContextMenu={(e) => e.preventDefault()}>
     <div class="menu" ref={box} role="menu" aria-label={m.title} onKeyDown={key}>
       <p class="menu-title">{m.title}</p>
-      <div class="menu-items">{m.items.map((i) => <button key={i.label} type="button" role={i.on === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={i.on} class={i.line ? 'after-line' : ''} aria-haspopup={i.items ? 'menu' : undefined} disabled={i.off} onClick={() => pick(i)}><span>{i.label}</span>{i.items ? <Icon name="right" /> : i.on && <Icon name="check" />}</button>)}</div>
+      <div class="menu-items">{m.items.map((i, n) => i.head ? <p key={n} class="menu-head" aria-hidden="true">{i.label}</p> : <button key={n} type="button" role={i.on === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={i.on} class={i.line ? 'after-line' : ''} aria-haspopup={i.items ? 'menu' : undefined} aria-label={i.name} disabled={i.off} onClick={() => pick(i)}><span>{i.label}</span>{i.items ? <Icon name="right" /> : i.on && <Icon name="check" />}</button>)}</div>
     </div>
   </div>
 }
