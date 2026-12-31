@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.1](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.0...v0.1.1) (2026-12-31)
+
+
+### Features
+
+* bring over hearts, picks and the library from the native apps ([#9](https://github.com/SpechtLabs/needle-web-player/issues/9)) ([2a38192](https://github.com/SpechtLabs/needle-web-player/commit/2a38192daa22fd8ab14ace2f787250d597660fe5))
+
+
+### Bug Fixes
+
+* tell AAC from Apple Lossless by the bit rate ([#11](https://github.com/SpechtLabs/needle-web-player/issues/11)) ([7f21397](https://github.com/SpechtLabs/needle-web-player/commit/7f21397cf22fa00067179263c0ea600139bf2694))
+
 ## 0.1.0 (2026-12-30)
 
 
