@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.2...v0.1.3) (2026-12-31)
+
+
+### Features
+
+* pick songs that sound like the ones you love, and go by mood and tempo ([e6783ea](https://github.com/SpechtLabs/needle-web-player/commit/e6783ea7bc55735759ad7c01da068b9f41b34fc0))
+
 ## [0.1.2](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.1...v0.1.2) (2026-12-31)
 
 
