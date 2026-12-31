@@ -53,17 +53,21 @@ interface Props {
   hideArtist?: string
   nowKey?: number | null
   remove?: (places: ReadonlySet<number>) => void
+  /** What removing is called, if songs' menus have it already. */
+  removes?: string
   move?: (places: ReadonlySet<number>, to: number) => void
   zone?: Pick<Zone, 'id' | 'takes' | 'drop'>
   items?: (places: ReadonlySet<number>) => Item[]
 }
 
-export function SongList({ rows, label, onOpen, numbers, covers = true, albums, small, grips, hideArtist, nowKey, remove, move, zone: z, items }: Props) {
+export function SongList({ rows, label, onOpen, numbers, covers = true, albums, small, grips, hideArtist, nowKey, remove, removes = 'Remove', move, zone: z, items }: Props) {
   const box = useRef<HTMLDivElement>(null), row = Math.round(rem.value * (small ? 3 : isTouch.value ? 3.75 : 3.375)), n = rows.length
   const [from, to] = useWindow(box, n, row)
   const [active, setActive] = useState(0), [picked, pick] = useState<ReadonlySet<number>>(new Set()), focusNext = useRef(false)
   const now = Math.min(active, Math.max(0, n - 1))
-  useEffect(() => { pick((p) => (p.size ? new Set() : p)) }, [n])
+  // Another device may change the list too. What's selected then would be other songs, so nothing stays selected.
+  const old = useRef(rows)
+  useLayoutEffect(() => { const was = old.current; old.current = rows; pick((p) => (p.size && (was.length !== n || [...p].some((i) => was[i]?.song.id !== rows[i]?.song.id)) ? new Set() : p)) }, [rows])
   useEffect(() => zone(box.current, { id: label, takes: () => false, drop: () => {}, ...z, count: n, row }))
   useLayoutEffect(() => { if (focusNext.current) { focusNext.current = false; box.current?.querySelector<HTMLElement>(`[data-i="${now}"] .row-main`)?.focus({ preventScroll: true }) } })
 
@@ -76,7 +80,7 @@ export function SongList({ rows, label, onOpen, numbers, covers = true, albums, 
     showMenu(songs.length === 1 ? songs[0]!.title : `${songs.length} songs`, [
       ...songItems(songs), ...(items?.(places) ?? []),
       ...(move && places.size === 1 ? [{ label: 'Move up', line: true, off: i === 0, act: () => drop(places, i - 1) }, { label: 'Move down', off: i === n - 1, act: () => drop(places, i + 2) }] : []),
-      ...(remove ? [{ label: 'Remove', line: true, act: () => remove(places) }] : []),
+      ...(remove && removes === 'Remove' ? [{ label: removes, line: true, act: () => remove(places) }] : []),
     ], e, beside)
   }
   const key = (e: KeyboardEvent, i: number) => {

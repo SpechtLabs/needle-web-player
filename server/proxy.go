@@ -21,7 +21,7 @@ type kind int
 const (
 	reads  kind = iota // answers with JSON
 	media              // answers with a picture or sound
-	writes             // changes a playlist
+	writes             // changes a playlist, or marks a song
 )
 
 // endpoint is one call the page may make, with the parameters that go along. Everything else is refused here,
@@ -42,6 +42,7 @@ var allowed = map[string]endpoint{
 	"getSong":       {reads, []string{"id"}},
 	"getPlaylists":  {reads, nil},
 	"getPlaylist":   {reads, []string{"id"}},
+	"getStarred2":   {reads, nil},
 
 	"stream":      {media, []string{"id", "format", "maxBitRate", "timeOffset"}},
 	"getCoverArt": {media, []string{"id", "size"}},
@@ -50,6 +51,12 @@ var allowed = map[string]endpoint{
 	"createPlaylist": {writes, []string{"playlistId", "name", "songId"}},
 	"updatePlaylist": {writes, []string{"playlistId", "name", "songIdToAdd", "songIndexToRemove"}},
 	"deletePlaylist": {writes, []string{"id"}},
+
+	// Songs only: albumId and artistId stay out. So does "submission", which would announce a song without counting it.
+	"star":      {writes, []string{"id"}},
+	"unstar":    {writes, []string{"id"}},
+	"setRating": {writes, []string{"id", "rating"}},
+	"scrobble":  {writes, []string{"id", "time"}},
 }
 
 const (

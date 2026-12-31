@@ -1,10 +1,14 @@
 # Progress
 
-State of 30 December 2026.
+State of 31 December 2026.
 
 ## Works
 
-- Home, search, playlists, albums, artists, songs, queue, now playing and settings, in three layouts, light and dark.
+- Home, search, playlists, favorites, albums, artists, songs, queue, now playing and settings, in three layouts, light and dark.
+- Home as in the native needle: the last playlist, songs picked for today, what was played lately, Favorites, albums that were hardly played, and what's new. The picks are a port of `Taste.swift`; its hash for the daily luck is another one, so the choice differs from the native apps'.
+- Hearts, ratings and plays go to the server. They wait in the browser while it's gone. A play counts after half a song or four minutes, with the time it began.
+- Covers that aren't square show their middle.
+- The page asks every 30 seconds, and on coming back to it, whether something changed elsewhere.
 - The queue order: the current song, "Play next" on top, "Add to queue" after those, then the rest of what was put on. A found song plays and the queue goes on afterwards.
 - Building a playlist by typing, with the keyboard alone, the mouse or a finger. Drag to reorder. Undo for the queue and for playlists.
 - The original file where the browser plays it, a converted one otherwise, and a line that says which.
@@ -14,8 +18,8 @@ State of 30 December 2026.
 
 ## How it was checked
 
-- `mise run test`: the queue, search, merging, md5 and the allowlist.
-- `mise run check` in headless Chromium against the mock: sign-in, typing a playlist, the list standing still, dragging, queue order, joins between songs, a refused file, a server that goes away, taking back a delete, touch, axe on every page, and a library of 50,000 songs.
+- `mise run test`: the queue, search, merging, hearts, picks, md5 and the allowlist.
+- `mise run check` in headless Chromium against the mock: sign-in, typing a playlist, the list standing still, dragging, queue order, hearts, ratings, what counts as a play, picks, a wide cover, joins between songs, a refused file, a server that goes away, taking back a delete, touch, axe on every page, and a library of 50,000 songs.
 - The same in headless WebKit, except real touches.
 - Pictures of every page on four sizes, light and dark, plus sign-in, no playlists, 200 % text on a phone, 200 % zoom on a laptop, a phone on its side, and 320 points wide.
 - The container ran read-only and without capabilities against the mock.
@@ -38,6 +42,5 @@ Exact joins would need Media Source Extensions with the FLAC repacked in the bro
 
 ## Not there
 
-- Hearts and daily picks, which the native needle has.
 - A playlist that's playing doesn't pick up songs you add to it later.
-- Playing offline.
+- Playing offline, and with it the page "Downloaded".

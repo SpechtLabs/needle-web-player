@@ -1,15 +1,22 @@
 import type { ComponentChildren } from 'preact'
 import { useState } from 'preact/hooks'
 import { coverAddress } from '../api.ts'
-import { library, player, song, songsOf, toggle, skip, previous, repeat, queue, setShuffled } from '../model.ts'
+import { isLoved, library, love, player, song, songsOf, toggle, skip, previous, repeat, queue, setShuffled } from '../model.ts'
 import { clock, spoken } from '../say.ts'
 import { Icon, type IconName } from './icons.tsx'
 
-/** A record's sleeve: whole, square, nothing printed on it. Without a picture it shows its title, like a plain sleeve somebody wrote on. */
+/** Pictures that aren't square, with how many times longer the long side is. The server measures the long side, so those are asked for larger. */
+const long = new Map<string, number>()
+
+/** A record's sleeve: square, nothing printed on it. One that isn't square shows its middle. Without a picture it shows its title, like a plain sleeve somebody wrote on. */
 export function Cover({ id, name = '', size = 160, eager }: { id: string; name?: string; size?: 160 | 480 | 1200; eager?: boolean }) {
-  const [broken, setBroken] = useState('')
+  const [broken, setBroken] = useState(''), [, again] = useState(0)
   if (!id || broken === id) return <span class={size > 160 && name ? 'cover plain' : 'cover plain ring'} aria-hidden="true">{size > 160 && name && <b>{name}</b>}</span>
-  return <span class="cover"><img src={coverAddress(id, size)} alt="" loading={eager ? 'eager' : 'lazy'} decoding="async" draggable={false} onError={() => setBroken(id)} /></span>
+  const measure = (i: HTMLImageElement) => {
+    const [a, b] = [i.naturalWidth, i.naturalHeight], r = Math.min(4, Math.max(a, b) / Math.min(a, b))
+    if (r > 1.02 && !long.has(id)) { long.set(id, r); again(r) }
+  }
+  return <span class="cover"><img src={coverAddress(id, Math.ceil(size * (long.get(id) ?? 1)))} alt="" loading={eager ? 'eager' : 'lazy'} decoding="async" draggable={false} onLoad={(e) => measure(e.currentTarget)} onError={() => setBroken(id)} /></span>
 }
 
 /** Four sleeves from a playlist, or one. */
@@ -26,6 +33,11 @@ export function coversOf(songs: readonly string[], n: number): string[] {
 
 export function IconButton({ icon, label, onClick, on, class: c = '', disabled, title }: { icon: IconName; label: string; onClick: (e: MouseEvent) => void; on?: boolean; class?: string; disabled?: boolean; title?: string }) {
   return <button type="button" class={`icon-button ${c}`} aria-label={label} title={title ?? label} aria-pressed={on} disabled={disabled} onClick={onClick}><Icon name={icon} /></button>
+}
+/** Loved or not. A heart is a star on the server. */
+export function Heart({ id }: { id: string }) {
+  const on = isLoved(id)
+  return <button type="button" class={on ? 'icon-button heart loved' : 'icon-button heart'} aria-pressed={on} aria-label="Favorite" title={on ? 'Remove from Favorites (L)' : 'Add to Favorites (L)'} onClick={() => love([id], !on, true)}><Icon name={on ? 'loved' : 'heart'} /></button>
 }
 export function Button({ icon, children, onClick, main, disabled }: { icon?: IconName; children: ComponentChildren; onClick: () => void; main?: boolean; disabled?: boolean }) {
   return <button type="button" class={main ? 'button main' : 'button'} disabled={disabled} onClick={onClick}>{icon && <Icon name={icon} />}{children}</button>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import * as M from '../model.ts'
-import { at, href, pageKey, showsPlayer, type Page } from '../route.ts'
+import { at, href, openPlayer, pageKey, showsPlayer, type Page } from '../route.ts'
 import { count } from '../say.ts'
 import { signIn } from '../api.ts'
 import { isStraight } from '../rest.ts'
@@ -26,17 +26,20 @@ function Current() {
     case 'album': return <P.AlbumPage id={id} />
     case 'artists': return <P.Artists />
     case 'artist': return <P.ArtistPage id={id} />
+    case 'favorites': return <P.Favorites />
+    case 'library': return <P.LibraryFront />
     case 'queue': return <P.QueuePage />
     case 'settings': return <P.Settings />
   }
 }
 
-const places: [Page, string, IconName][] = [['home', 'Home', 'home'], ['search', 'Search', 'search'], ['queue', 'Queue', 'queue'], ['songs', 'Songs', 'songs'], ['albums', 'Albums', 'albums'], ['artists', 'Artists', 'artists']]
+const places: [Page, string, IconName][] = [['home', 'Home', 'home'], ['search', 'Search', 'search'], ['queue', 'Queue', 'queue'], ['favorites', 'Favorites', 'heart'], ['songs', 'Songs', 'songs'], ['albums', 'Albums', 'albums'], ['artists', 'Artists', 'artists']]
 function Sidebar() {
   const on = (p: Page, id = '') => (at.value.page === p && at.value.id === id ? 'page' : undefined), waits = M.queue.value.added.length, queue = useRef<HTMLAnchorElement>(null)
   useEffect(() => zone(queue.current, { id: 'side queue', takes: (d) => d.from !== 'queue', drop: (d) => M.addToQueue(d.songs) }))
   return <nav class="side" aria-label="Places">
     <div class="side-scroll">
+      <button type="button" class="side-now" onClick={openPlayer}><Icon name="playing" /><span>Now playing</span></button>
       {places.map(([p, name, icon]) => <a key={p} href={href(p)} aria-current={on(p)} ref={p === 'queue' ? queue : undefined}><Icon name={icon} /><span>{name}</span>{p === 'queue' && waits > 0 && <small aria-label={count(waits, 'song')}>{waits}</small>}</a>)}
       <h2><a href={href('playlists')} aria-current={on('playlists')}>Playlists</a></h2>
       {M.lists.value.map((l) => <SideList key={l.id} list={l} now={on('playlist', l.id)} />)}
@@ -56,9 +59,12 @@ function Standing() {
   const n = M.waiting.value
   return M.isOffline.value ? <p class="standing" role="status">The server can't be reached.{n > 0 ? ` ${count(n, 'playlist')} will be sent when it's back.` : ''}</p> : null
 }
+let lastTab: Page = 'home'
 function Tabs() {
-  const p = at.value.page, tab = p === 'search' ? 'search' : ['songs', 'albums', 'album', 'artists', 'artist', 'playlists'].includes(p) ? 'library' : p === 'queue' ? 'queue' : 'home'
-  const tabs: [string, Page, string, IconName][] = [['home', 'home', 'Home', 'home'], ['library', 'songs', 'Library', 'library'], ['queue', 'queue', 'Queue', 'queue'], ['search', 'search', 'Search', 'search']]
+  // An album opened from Home belongs to Home until another tab is picked.
+  const p = at.value.page, root = p === 'home' || p === 'search' || p === 'playlists' || p === 'library' ? p : p === 'songs' || p === 'albums' || p === 'artists' ? 'library' : null, tab = root ?? lastTab
+  useEffect(() => { lastTab = tab })
+  const tabs: [string, Page, string, IconName][] = [['home', 'home', 'Home', 'home'], ['playlists', 'playlists', 'Playlists', 'lists'], ['library', 'library', 'Library', 'library'], ['search', 'search', 'Search', 'search']]
   return <nav class="tabs" aria-label="Places">{tabs.map(([k, to, name, icon]) => <a key={k} href={href(to)} aria-current={tab === k ? 'page' : undefined}><Icon name={icon} /><span>{name}</span></a>)}</nav>
 }
 /** What just happened, where no line is there to say it. The hidden copy is for screen readers and always there. */

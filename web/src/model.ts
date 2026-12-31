@@ -1,13 +1,15 @@
 // What the page knows and what can be done with it.
-import { batch, computed, effect, signal } from '@preact/signals'
+import { batch, computed, effect, signal, untracked } from '@preact/signals'
 import * as api from './api.ts'
-import { Library, type Album, type Song } from './library.ts'
+import { Library, newest, type Album, type Song } from './library.ts'
+import * as K from './marks.ts'
 import { merge, moved, same } from './merge.ts'
 import { Player } from './player.ts'
 import * as Q from './queue.ts'
 import { at, open, renamePage, replace } from './route.ts'
 import { count } from './say.ts'
 import type { Quality } from './sound.ts'
+import { Taste, type Picks } from './taste.ts'
 import { forgetAll, read, recall, remember, wipe, write } from './store.ts'
 
 export const user = signal<string | null>(null)
@@ -118,8 +120,9 @@ export function previous() {
 }
 
 let failures = 0
-player.onAdvance = () => { failures = 0; queue.value = repeat.value === 'one' ? queue.value : Q.next(queue.value) ? Q.forward(queue.value) : Q.startOver(queue.value) }
+player.onAdvance = () => { failures = 0; stopListening(); queue.value = repeat.value === 'one' ? queue.value : Q.next(queue.value) ? Q.forward(queue.value) : Q.startOver(queue.value) }
 player.onEnd = () => {
+  stopListening()
   if (repeat.value === 'one') begin()
   else if (Q.next(queue.value) || repeat.value === 'all') skip()
   else { player.pause(); player.seek(0) }
@@ -131,7 +134,7 @@ player.onFail = (s) => {
   void refresh()
 }
 
-// MARK: what was heard, on this device only
+// MARK: what was put on, on this device only
 
 interface Heard { source: Q.Source; at: number }
 export const lately = signal<Heard[]>([])
@@ -140,6 +143,136 @@ function heard(source: Q.Source) {
   if (source.kind === 'songs') return
   lately.value = [{ source, at: Date.now() }, ...lately.value.filter((h) => h.source.kind !== source.kind || h.source.id !== source.id)].slice(0, 40)
 }
+
+// MARK: hearts, ratings, plays
+
+export const hearts = signal<K.Hearts>(K.noHearts)
+export const isLoved = (id: string) => K.isLoved(hearts.value, id)
+export const lovedSongs = computed(() => K.lovedIds(hearts.value).flatMap((id) => library.value.song(id) ?? []))
+export const favorites: Q.Source = { kind: 'songs', id: 'favorites', title: 'Favorites' }, mix: Q.Source = { kind: 'songs', id: 'picks', title: 'Picked for today' }
+export function love(songs: readonly string[], on: boolean, silent = false) {
+  const now = Date.now()
+  hearts.value = songs.reduce((h, id, i) => K.setHeart(h, on, id, now + i), hearts.value)
+  if (!silent) say(on ? 'Added to Favorites' : 'Removed from Favorites')
+  sendMarks()
+}
+
+/** Ratings on their way to the server, and those it has while the library still shows the ones from before. Zero takes one away. */
+interface Ratings { waiting: Record<string, number>; sent: Record<string, number> }
+const ratings = signal<Ratings>({ waiting: {}, sent: {} })
+export const rating = (id: string) => ratings.value.waiting[id] ?? ratings.value.sent[id] ?? library.value.song(id)?.rating ?? 0
+export function rate(songs: readonly string[], stars: number) {
+  ratings.value = { ...ratings.value, waiting: { ...ratings.value.waiting, ...Object.fromEntries(songs.filter((id) => rating(id) !== stars).map((id) => [id, stars])) } }
+  say(stars ? `Rated ${count(stars, 'star')}` : 'Rating removed')
+  sendMarks()
+}
+
+export const history = signal<K.History>(K.noHistory)
+interface Listening { key: number; song: Song; began: number; heard: number; last: number; clock: number; counted: boolean }
+let listening: Listening | null = null
+/** Adds up what was really heard. Seeking doesn't count. */
+function listen(time: number) {
+  const c = queue.peek().current, now = performance.now()
+  if (listening && listening.key !== c?.key) stopListening(true)
+  const s = c && library.peek().song(c.song)
+  if (!s) return
+  const l = listening ??= { key: c.key, song: s, began: 0, heard: 0, last: time, clock: now, counted: false }
+  if (player.playing.peek() && time > l.last) { l.began ||= Date.now(); l.heard += Math.min(time - l.last, (now - l.clock) / 1000 + 0.3) }
+  l.last = time; l.clock = now
+  if (l.counted || l.heard < K.enough(s.seconds) || !l.heard) return
+  l.counted = true; failures = 0
+  history.value = K.addPlay(history.peek(), { song: s.id, album: s.albumId, at: l.began, whole: false })
+  // Read again each time, because another tab may have sent some of them.
+  remember('plays', [...recall<K.Waiting[]>('plays', []), { song: s.id, at: l.began }])
+  sendMarks()
+}
+function stopListening(left = false) {
+  const l = listening
+  listening = null
+  if (!l) return
+  if (l.counted) { if (l.heard > l.song.seconds * 0.9) history.value = K.wasWhole(history.peek(), l.began) }
+  // Left within half a minute while the music went on: that says something. Stopping doesn't.
+  else if (left && l.heard > 0 && l.heard < 30 && player.playing.peek()) history.value = K.addSkip(history.peek(), { song: l.song.id, album: l.song.albumId, at: l.began, whole: false })
+}
+
+let sendingMarks = 0, isSendingMarks = false, marksAgain = false
+/** A moment later, so that a heart given by mistake and taken back never leaves the page. */
+function sendMarks() { clearTimeout(sendingMarks); sendingMarks = window.setTimeout(() => { if (!isOffline.value) void syncMarks() }, 500) }
+/** Fetches the server's hearts, then sends hearts, ratings and plays. One run at a time, and one tab. */
+async function syncMarks() {
+  if (state.value === 'signedOut' || user.value === null) return
+  if (isSendingMarks) { marksAgain = true; return }
+  isSendingMarks = true
+  const run = async () => {
+    do {
+      marksAgain = false
+      // Each on its own: a server that refuses one of them may still take the others.
+      for (const part of [syncHearts, sendRatings, sendPlays]) try { await part() } catch (e) { problem(e); if (isOffline.value) return }
+    } while (marksAgain)
+  }
+  try { await (navigator.locks ? navigator.locks.request('needle.marks', run) : run()) } finally { isSendingMarks = false }
+}
+const isGone = (e: unknown) => e instanceof api.ApiError && e.kind === 'gone'
+async function syncHearts() {
+  const now = K.settleHearts(hearts.value, await api.starred())
+  if (!K.sameHearts(now, hearts.value)) hearts.value = now
+  const wanted = hearts.value
+  const send = async (on: boolean, ids: string[]): Promise<void> => {
+    try { await api.star(on, ids); hearts.value = K.sentHearts(hearts.value, on, ids, wanted) } catch (e) {
+      if (!isGone(e)) throw e
+      // One song that's gone mustn't hold up the others.
+      if (ids.length === 1) hearts.value = K.dropHeart(hearts.value, ids[0]!); else for (const id of ids) await send(on, [id])
+    }
+  }
+  // The oldest first, so that the server has them in the same order.
+  for (const [on, all] of [[true, Object.keys(wanted.given).sort((a, b) => wanted.given[a]! - wanted.given[b]!)], [false, wanted.taken]] as const)
+    for (let i = 0; i < all.length; i += 50) await send(on, all.slice(i, i + 50))
+}
+async function sendRatings() {
+  for (const [id, stars] of Object.entries(ratings.value.waiting)) {
+    let gone = false
+    try { await api.rate(id, stars) } catch (e) { if (!isGone(e)) throw e; gone = true }
+    const { waiting, sent } = ratings.value, left = { ...waiting }
+    // Rated again in the meantime: that one is still to be sent.
+    if (left[id] === stars) delete left[id]
+    ratings.value = { waiting: left, sent: gone ? sent : { ...sent, [id]: stars } }
+  }
+}
+async function sendPlays() {
+  for (;;) {
+    const p = recall<K.Waiting[]>('plays', [])[0]
+    if (!p) return
+    try {
+      // The answer got lost the last time. The server says when it counted the song last.
+      if (!p.sent || (await api.lastPlayed(p.song)) < p.at - 1000) {
+        remember('plays', recall<K.Waiting[]>('plays', []).map((x, i) => (i ? x : { ...x, sent: true })))
+        await api.scrobble(p.song, p.at)
+      }
+    } catch (e) { if (!isGone(e)) throw e }
+    remember('plays', recall<K.Waiting[]>('plays', []).filter((x) => x.song !== p.song || x.at !== p.at))
+  }
+}
+
+// MARK: what to propose
+
+export const picks = signal<Picks>({ songs: [], albums: [] })
+/** The server was asked once, so the picks don't change under somebody's eyes a moment later. */
+const hasLooked = signal(false)
+let pickedFor = ''
+/** Costs nothing if nothing changed since the last time. While little is known yet, each bit more counts as well. */
+export function pick() {
+  const lib = library.value, h = history.value, loved = K.lovedIds(hearts.value), l = lists.value
+  if (!hasLooked.value || !lib.songs.length) return
+  const made = [new Date().toDateString(), user.value, lib.songs.length, newest(lib.albums)[0]?.created, Math.min(5, Math.floor(h.plays.length / 10)), Math.min(3, loved.length), Math.min(5, Math.floor(l.reduce((n, x) => n + x.songs.length, 0) / 20))].join()
+  if (made === pickedFor) return
+  pickedFor = made
+  const p = new Taste({ library: lib, history: h, playlists: l.map((x) => x.songs), loved: new Set(loved), now: Date.now(), rating: (s) => rating(s.id), read: readAt }).picks()
+  picks.value = p
+  void write('picks', { made, picks: p })
+}
+
+/** Playlists and albums that were put on, as long as they exist. */
+export const recentSources = computed(() => lately.value.map((x) => x.source).filter((s) => (s.kind === 'playlist' ? !!list(s.id) : s.kind === 'album' && !!library.value.album(s.id))))
 
 // MARK: playlists
 
@@ -275,7 +408,11 @@ async function settle(l: List, base: api.Version, readOnly: boolean) {
 
 // MARK: starting
 
-interface Kept { user: string; scan: string; songs: Song[]; albums: api.PlainAlbum[] }
+/** `form` goes up when songs carry something new, so that a library from before is read again. */
+interface Kept { user: string; scan: string; form?: number; at?: number; songs: Song[]; albums: api.PlainAlbum[] }
+const form = 2
+/** What the server's last scan was when the library was read, and when that was. */
+let scanned: string | undefined, readAt = 0
 
 export const quality = signal<Quality>(recall('quality', 'original'))
 export async function start() {
@@ -293,28 +430,36 @@ export async function enter(name: string) {
   const kept = await read<Kept>('library')
   if (kept?.user === name) {
     allLists.value = (await read<List[]>('playlists')) ?? []
+    const [h, r, d, p] = await Promise.all([read<K.Hearts>('hearts'), read<Ratings>('ratings'), read<K.History>('history'), read<{ made: string; picks: Picks }>('picks')])
+    if (h) hearts.value = h
+    if (r) ratings.value = r
+    if (d) history.value = d
+    if (p) { pickedFor = p.made; picks.value = p.picks }
+    readAt = kept.at ?? 0
     library.value = new Library(kept.songs, kept.albums)
+    if (kept.form === form) scanned = kept.scan
     restore(); state.value = 'ready'
   } else state.value = 'reading'
   keep()
-  await refresh(kept?.user === name ? kept.scan : undefined)
+  await refresh()
 }
 let isRefreshing = false
 const isSignedOut = () => state.value === 'signedOut'
-export async function refresh(scan?: string) {
+export async function refresh() {
   if (isRefreshing || user.value === null || state.value === 'signedOut') return
   isRefreshing = true
   try {
-    const now = await api.lastScan(), old = scan ?? (await read<Kept>('library'))?.scan
-    if (now !== old || state.value !== 'ready') {
-      const all = await api.library((n) => { progress.value = n })
+    const now = await api.lastScan()
+    if (now !== scanned || state.value !== 'ready') {
+      const at = Date.now(), all = await api.library((n) => { progress.value = n })
       batch(() => { library.value = new Library(all.songs, all.albums); if (state.value !== 'ready') restore() })
-      void write('library', { user: user.value, scan: now, ...all } satisfies Kept)
+      scanned = now; readAt = at
+      void write('library', { user: user.value, scan: now, form, at, ...all } satisfies Kept)
     }
     isOffline.value = false
-    await exchange()
+    await Promise.all([exchange(), syncMarks()])
     if (!isSignedOut()) state.value = 'ready'
-  } catch (e) { problem(e) } finally { isRefreshing = false }
+  } catch (e) { problem(e) } finally { isRefreshing = false; hasLooked.value = true }
 }
 function restore() {
   const s = recall<Q.SavedQueue | null>('queue', null)
@@ -332,6 +477,10 @@ function keep() {
   effect(() => remember('repeat', repeat.value))
   effect(() => remember('volume', player.volume.value))
   effect(() => { const l = allLists.value; void write('playlists', l) })
+  effect(() => { const h = hearts.value; void write('hearts', h) })
+  effect(() => { const r = ratings.value; void write('ratings', r) })
+  effect(() => { const h = history.value; void write('history', h) })
+  effect(() => { void queue.value; const t = player.time.value; untracked(() => listen(t)) })
   effect(() => { player.quality = quality.value; remember('quality', quality.value) })
   effect(() => { const n = repeat.value === 'one' ? song.value : nextSong.value ?? (repeat.value === 'all' ? library.value.song(Q.startOver(queue.value).current?.song ?? '') : undefined); player.expect(n ?? null) })
   let second = -1, counted = -1
@@ -343,13 +492,15 @@ function keep() {
     if (c && t >= 30 && counted !== c.key) { counted = c.key; failures = 0; songsLately.value = [c.song, ...songsLately.peek().filter((s) => s !== c.song)].slice(0, 100) }
   })
   setInterval(() => { if (isOffline.value) void refresh() }, 15000)
-  setInterval(() => { if (!document.hidden) void refresh() }, 5 * 60000)
+  // Somebody may be changing a playlist on their phone right now.
+  setInterval(() => { if (!document.hidden && !isOffline.value) void refresh() }, 30000)
   addEventListener('online', () => void refresh())
   let hiddenAt = 0
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = Date.now(); if (waiting.value) void exchange() } else if (Date.now() - hiddenAt > 60000) void refresh() })
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = Date.now(); if (waiting.value) void exchange() } else if (Date.now() - hiddenAt > 5000) void refresh() })
 }
 export async function leave() {
   player.clear()
+  await syncMarks()
   try { await api.signOut() } catch { /* the cookie stays until the server is back */ }
   forgetAll(); await wipe()
   location.reload()
@@ -359,4 +510,4 @@ export async function leave() {
 
 export const albumSource = (a: Album): Q.Source => ({ kind: 'album', id: a.id, title: a.name })
 export const listSource = (l: List): Q.Source => ({ kind: 'playlist', id: l.id, title: l.name })
-export function openSource(s: Q.Source) { if (s.kind === 'songs') open('songs'); else open(s.kind, s.id) }
+export function openSource(s: Q.Source) { if (s.kind === 'songs') open(s.id === 'favorites' ? 'favorites' : s.id === 'picks' ? 'home' : 'songs'); else open(s.kind, s.id) }

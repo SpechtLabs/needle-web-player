@@ -7,7 +7,7 @@ import { coverOf, makeLibrary, type Song } from './library.ts'
 import { chord, flac, rate, wav } from './sound.ts'
 
 interface List { id: string; name: string; owner: string; readonly: boolean; changed: string; songs: Song[] }
-export interface Mock { server: Server; url: string; lists: List[]; calls: string[]; close(): Promise<void> }
+export interface Mock { server: Server; url: string; lists: List[]; calls: string[]; stars: Map<string, string>; ratings: Map<string, number>; plays: { id: string; time: number }[]; close(): Promise<void> }
 
 /** With `header`, it takes the name a proxy sends there, and knows it once its own page was opened, like Navidrome. */
 export async function startMock({ port = 4599, extra = 0, playlists = true, header = '' } = {}): Promise<Mock> {
@@ -27,6 +27,10 @@ export async function startMock({ port = 4599, extra = 0, playlists = true, head
     list('Kitchen, loud', ['Escalator Kiss', 'Two Eggs, One Tuba', 'Warm Hands, Bad News', 'Dynamo', 'Penthouse Blues', 'Insert Coin'].map(find)),
     list('Added this year', songs.filter((s) => s.created > '2026').slice(0, 40), true),
   ]
+  // Hearts somebody gave before, the last one first.
+  const stars = new Map(['Slow Elevator', 'Mudflat Waltz', 'Two Rivers, One Coat', 'Paper Harbour', 'Felt', 'Tailwind', '月の電車', 'Signal'].map((t, i) => [find(t).id, new Date(Date.UTC(2026, 11, 18) - i * 86400e3).toISOString()]))
+  const ratings = new Map<string, number>(), plays: Mock['plays'] = []
+  const marked = (s: Song) => { const mine = plays.filter((p) => p.id === s.id); return { ...s, ...(stars.has(s.id) ? { starred: stars.get(s.id) } : {}), ...(ratings.get(s.id) ? { userRating: ratings.get(s.id) } : {}), ...(mine.length ? { playCount: mine.length, played: new Date(Math.max(...mine.map((p) => p.time))).toISOString() } : {}) } }
   const sounds = new Map<string, Buffer>()
   // Every record is one long chord, and a song is a stretch of it.
   const samples = (s: Song, from: number) => {
@@ -53,7 +57,7 @@ export async function startMock({ port = 4599, extra = 0, playlists = true, head
     switch (name) {
       case 'ping': return send({})
       case 'getScanStatus': return send({ scanStatus: { scanning: false, count: songs.length, lastScan: '2026-12-20T00:00:00Z' } })
-      case 'search3': return send({ searchResult3: { song: songs.slice(n('songOffset', 0), n('songOffset', 0) + n('songCount', 20)) } })
+      case 'search3': return send({ searchResult3: { song: songs.slice(n('songOffset', 0), n('songOffset', 0) + n('songCount', 20)).map(marked) } })
       case 'getAlbumList2': return send({ albumList2: { album: albums.slice(n('offset', 0), n('offset', 0) + n('size', 10)).map(({ song: _, ...a }) => a) } })
       case 'getPlaylists': return send({ playlists: { playlist: lists.map(shown) } })
       case 'getPlaylist': return pl ? send({ playlist: { ...shown(pl), entry: pl.songs } }) : fail(70, 'Playlist not found')
@@ -72,6 +76,16 @@ export async function startMock({ port = 4599, extra = 0, playlists = true, head
         return send({})
       }
       case 'deletePlaylist': if (!pl) return fail(70, 'Playlist not found'); lists.splice(lists.indexOf(pl), 1); return send({})
+      case 'getStarred2': return send({ starred2: { song: [...stars.keys()].flatMap((i) => byId.get(i) ?? []).map(marked) } })
+      case 'getSong': return byId.has(id) ? send({ song: marked(byId.get(id)!) }) : fail(70, 'Song not found')
+      case 'star': case 'unstar': {
+        const all = q.getAll('id')
+        if (all.some((i) => !byId.has(i))) return fail(70, 'Song not found')
+        for (const i of all) if (name === 'star') stars.set(i, new Date().toISOString()); else stars.delete(i)
+        return send({})
+      }
+      case 'setRating': if (!byId.has(id)) return fail(70, 'Song not found'); if (n('rating', 0)) ratings.set(id, n('rating', 0)); else ratings.delete(id); return send({})
+      case 'scrobble': if (!byId.has(id)) return fail(70, 'Song not found'); plays.push({ id, time: n('time', Date.now()) }); return send({})
       case 'getCoverArt': {
         const a = id.startsWith('al-') ? coverOf(id) : null, svg = a && cover(a, n('size', 600))
         if (!svg) { res.statusCode = 404; return res.end() }
@@ -101,7 +115,7 @@ export async function startMock({ port = 4599, extra = 0, playlists = true, head
   await new Promise<void>((ok, no) => { server.once('error', no); server.listen(port, '127.0.0.1', ok) })
   const at = server.address()
   return {
-    server, lists, calls, url: `http://127.0.0.1:${typeof at === 'object' && at ? at.port : port}`,
+    server, lists, calls, stars, ratings, plays, url: `http://127.0.0.1:${typeof at === 'object' && at ? at.port : port}`,
     close: () => new Promise((ok) => { server.closeAllConnections(); server.close(() => ok()) }),
   }
 }

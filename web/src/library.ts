@@ -4,6 +4,10 @@ export interface Song {
   id: string; title: string; artist: string; artistId: string; album: string; albumId: string
   track: number; disc: number; year: number; seconds: number
   suffix: string; type: string; kbps: number; hertz: number; bits: number; bytes: number
+  /** What the server said when the library was read. Libraries kept from before don't have these. */
+  genres?: string[]; plays?: number; rating?: number
+  /** Ids of everybody on it, if it's more than one. */
+  people?: string[]
 }
 export interface Album { id: string; name: string; artist: string; artistId: string; cover: string; year: number; created: string; songs: Song[]; seconds: number }
 export interface Artist { id: string; name: string; albums: Album[]; songs: number }
@@ -17,6 +21,9 @@ export function fold(s: string): string {
 
 const order = new Intl.Collator('en', { sensitivity: 'base', numeric: true })
 export const byName = (a: string, b: string) => order.compare(a, b)
+const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : 1)
+/** The last ones that came first. Many come in at the same moment, so the id decides then, and the order holds. */
+export const newest = (albums: readonly Album[]) => [...albums].sort((a, b) => (a.created === b.created ? byId(a, b) : a.created < b.created ? 1 : -1))
 
 interface Words { title: string; artist: string; album: string }
 
@@ -51,10 +58,10 @@ export class Library {
       p.albums.push(a); p.songs += a.songs.length
       people.set(id, p)
     }
-    this.artists = [...people.values()].filter((p) => p.songs).sort((a, b) => byName(a.name, b.name))
-    for (const p of this.artists) { p.albums.sort((a, b) => a.year - b.year || byName(a.name, b.name)); this.artistAt.set(p.id, p) }
+    this.artists = [...people.values()].filter((p) => p.songs).sort((a, b) => byName(a.name, b.name) || byId(a, b))
+    for (const p of this.artists) { p.albums.sort((a, b) => a.year - b.year || byName(a.name, b.name) || byId(a, b)); this.artistAt.set(p.id, p) }
     this.albums = this.artists.flatMap((p) => p.albums.filter((a) => a.songs.length))
-    this.songs = [...this.songAt.values()].map((s) => [s, s.title] as const).sort((a, b) => byName(a[1], b[1])).map((x) => x[0])
+    this.songs = [...this.songAt.values()].map((s) => [s, s.title] as const).sort((a, b) => byName(a[1], b[1]) || byId(a[0], b[0])).map((x) => x[0])
     this.words = this.songs.map((s) => ({ title: ' ' + fold(s.title), artist: ' ' + fold(s.artist), album: ' ' + fold(s.album) }))
   }
 

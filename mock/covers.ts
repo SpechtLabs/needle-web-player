@@ -40,7 +40,10 @@ const art: Record<string, () => string> = {
   interest: () => rect('#cfd6cc') + many(24, (i) => `<rect x="${48 + i * 21}" y="${520 - 1.17 ** i * 9}" width="13" height="${1.17 ** i * 9}" fill="#2c4a3e"/>`) + `<text x="48" y="84" ${mono} font-size="30" fill="#2c4a3e">interest</text><text x="48" y="112" ${mono} font-size="15" fill="#5d7a6c">the quiet ledger</text>`,
 }
 
+/** One of them is a picture from a video: wide, with the sleeve in the middle. Like a server, `size` is the longer side. */
 export function cover(name: string, size = 600): string | undefined {
   const a = art[name]?.()
-  return a && `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="${size}" height="${size}">${a}</svg>`
+  if (!a) return undefined
+  const wide = name === 'ferry', w = wide ? 1067 : 600
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${wide ? -233.5 : 0} 0 ${w} 600" width="${size}" height="${Math.round((size * 600) / w)}">${wide ? '<rect x="-234" width="1068" height="600" fill="#000"/>' : ''}${a}</svg>`
 }

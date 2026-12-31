@@ -16,5 +16,7 @@ export function length(seconds: number): string {
   if (m < 60) return count(m, 'minute')
   return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`
 }
+/** "13 November", with the year if it's another one. */
+export const day = (at: string, now = new Date()) => { const d = new Date(at); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }) }
 export const count = (n: number, one: string) => `${n.toLocaleString('en')} ${one}${n === 1 ? '' : 's'}`
 export const sum = (songs: readonly { seconds: number }[]) => songs.length ? `${count(songs.length, 'song')} · ${length(songs.reduce((n, s) => n + s.seconds, 0))}` : 'No songs yet'

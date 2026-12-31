@@ -1,13 +1,14 @@
 import { signal } from '@preact/signals'
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import type { Song } from '../library.ts'
-import { addToList, addToQueue, library, lists, playNext, playNow } from '../model.ts'
+import { addToList, addToQueue, isLoved, library, lists, love, playNext, playNow, rate, rating } from '../model.ts'
 import { open } from '../route.ts'
+import { count } from '../say.ts'
 import { Icon } from './icons.tsx'
 import { shape } from './look.ts'
 import { beginList } from './typing.ts'
 
-export interface Item { label: string; act?: () => void; items?: Item[]; line?: boolean; off?: boolean }
+export interface Item { label: string; act?: () => void; items?: Item[]; line?: boolean; off?: boolean; /** One of several to choose from. */ on?: boolean }
 interface Shown { title: string; items: Item[]; x: number; y: number; from: Element | null; right?: boolean }
 const shown = signal<Shown | null>(null)
 
@@ -19,11 +20,16 @@ export function showMenu(title: string, items: Item[], e: MouseEvent | KeyboardE
 }
 export const hideMenu = () => { const f = shown.value?.from; shown.value = null; if (f instanceof HTMLElement && f.isConnected) f.focus({ preventScroll: true }) }
 
-export function songItems(songs: readonly Song[]): Item[] {
-  const ids = songs.map((s) => s.id), one = songs.length === 1 ? songs[0]! : null
+/** `isOn` is for the player: the song is on already. */
+export function songItems(songs: readonly Song[], isOn = false): Item[] {
+  const ids = songs.map((s) => s.id), one = songs.length === 1 ? songs[0]! : null, loved = ids.every(isLoved)
+  // One item that opens, so that nothing about stars stands on a page.
+  const all = new Set(ids.map(rating)), stars = all.size === 1 ? [...all][0]! : -1
   return [
-    ...(one ? [{ label: 'Play now', act: () => playNow(one.id) }] : []),
-    { label: 'Play next', act: () => playNext(ids) }, { label: 'Add to queue', act: () => addToQueue(ids) }, listsItem(ids),
+    ...(isOn ? [] : [...(one ? [{ label: 'Play now', act: () => playNow(one.id) }] : []), { label: 'Play next', act: () => playNext(ids) }, { label: 'Add to queue', act: () => addToQueue(ids) }]),
+    { label: loved ? 'Remove from Favorites' : 'Add to Favorites', line: !isOn, act: () => love(ids, !loved) },
+    { label: stars > 0 ? `Rating: ${count(stars, 'star')}` : 'Rating', items: [5, 4, 3, 2, 1, 0].map((n) => ({ label: n ? count(n, 'star') : 'None', on: stars === n, line: !n, act: () => rate(ids, n) })) },
+    listsItem(ids),
     ...(one ? [{ label: 'Go to album', line: true, off: !library.value.album(one.albumId), act: () => open('album', one.albumId) }, { label: 'Go to artist', act: () => { const a = library.value.album(one.albumId); const id = library.value.artist(one.artistId) ? one.artistId : a?.artistId; if (id) open('artist', id) } }] : []),
   ]
 }
@@ -57,7 +63,7 @@ export function MenuLayer() {
   return <div class="veil" onPointerDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); hideMenu() } }} onContextMenu={(e) => e.preventDefault()}>
     <div class="menu" ref={box} role="menu" aria-label={m.title} onKeyDown={key}>
       <p class="menu-title">{m.title}</p>
-      <div class="menu-items">{m.items.map((i) => <button key={i.label} type="button" role="menuitem" class={i.line ? 'after-line' : ''} aria-haspopup={i.items ? 'menu' : undefined} disabled={i.off} onClick={() => pick(i)}><span>{i.label}</span>{i.items && <Icon name="right" />}</button>)}</div>
+      <div class="menu-items">{m.items.map((i) => <button key={i.label} type="button" role={i.on === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={i.on} class={i.line ? 'after-line' : ''} aria-haspopup={i.items ? 'menu' : undefined} disabled={i.off} onClick={() => pick(i)}><span>{i.label}</span>{i.items ? <Icon name="right" /> : i.on && <Icon name="check" />}</button>)}</div>
     </div>
   </div>
 }

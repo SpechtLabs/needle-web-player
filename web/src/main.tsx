@@ -1,6 +1,7 @@
 import { effect } from '@preact/signals'
 import { render } from 'preact'
 import { coverAddress } from './api.ts'
+import { middle } from './ground.ts'
 import * as M from './model.ts'
 import { closePlayer, open, openPlayer, showsPlayer } from './route.ts'
 import { mod, watchTextSize } from './ui/look.ts'
@@ -22,6 +23,7 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'Escape' && showsPlayer.value) closePlayer()
   else if (e.key === ' ' && !t.closest('button,a,input,summary')) M.toggle()
   else if (e.key === '/') { if (showsPlayer.value) closePlayer(); if (lineOf.value) focusLine(); else open('search') }
+  else if (k === 'l' && M.song.value) { const { id } = M.song.value; M.love([id], !M.isLoved(id)) }
   else if (k === 'p') { if (showsPlayer.value) closePlayer(); else openPlayer() }
   else if (e.shiftKey && e.key === 'ArrowRight' && !t.matches('input')) M.skip()
   else if (e.shiftKey && e.key === 'ArrowLeft' && !t.matches('input')) M.previous()
@@ -49,7 +51,10 @@ if (session) {
   on('seekforward', (d) => M.player.seek(M.player.time.value + (d.seekOffset ?? 10))); on('seekbackward', (d) => M.player.seek(M.player.time.value - (d.seekOffset ?? 10)))
   effect(() => {
     const s = M.song.value, c = M.library.value.coverOf(s)
-    session.metadata = s ? new MediaMetadata({ title: s.title, artist: s.artist, album: s.album, artwork: c ? [160, 480, 1200].map((n) => ({ src: new URL(coverAddress(c, n), location.href).href, sizes: `${n}x${n}` })) : [] }) : null
+    const show = (artwork: MediaImage[]) => { session.metadata = s ? new MediaMetadata({ title: s.title, artist: s.artist, album: s.album, artwork }) : null }
+    show(c ? [160, 480, 1200].map((n) => ({ src: new URL(coverAddress(c, n), location.href).href, sizes: `${n}x${n}` })) : [])
+    // The lock screen would show a wide picture whole.
+    if (c) void middle(c).then((src) => { if (src && M.song.peek() === s) show([{ src, sizes: '600x600', type: 'image/jpeg' }]) })
   })
   effect(() => { session.playbackState = !M.song.value ? 'none' : M.player.playing.value ? 'playing' : 'paused' })
   effect(() => { const s = M.song.value, t = M.player.time.value; if (s && s.seconds) try { session.setPositionState({ duration: s.seconds, position: Math.min(t, s.seconds) }) } catch { /* between two songs */ } })

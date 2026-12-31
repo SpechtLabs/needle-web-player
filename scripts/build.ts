@@ -15,14 +15,14 @@ export async function buildPage() {
     jsx: 'automatic', jsxImportSource: 'preact', loader: { '.woff2': 'file' }, entryNames: 'assets/[name]-[hash]', assetNames: 'assets/[name]-[hash]', outdir: out, metafile: true, write: false, legalComments: 'none',
   })
   const files = new Map(r.outputFiles.map((f) => [f.path.slice(out.length + 1), Buffer.from(f.contents)]))
-  for (const name of ['icon.svg', 'manifest.webmanifest']) files.set(name, await readFile(join(root, 'web', name)))
+  for (const name of ['icon.svg', 'icon-180.png', 'icon-512.png', 'manifest.webmanifest']) files.set(name, await readFile(join(root, 'web', name)))
   const find = (start: string, end: string) => [...files.keys()].find((f) => f.startsWith(start) && f.endsWith(end))!
   const html = (await readFile(join(root, 'web/index.html'), 'utf8')).replace('%SCRIPT%', find('assets/app', '.js')).replace('%STYLE%', find('assets/style', '.css'))
   files.set('index.html', Buffer.from(html))
   let whole = 0, sent = 0
   for (const [name, body] of files) {
     await writeFile(join(out, name), body)
-    const packed = extname(name) === '.woff2' ? body : gzipSync(body, { level: 9 })
+    const packed = ['.woff2', '.png'].includes(extname(name)) ? body : gzipSync(body, { level: 9 })
     if (packed !== body) await writeFile(join(out, `${name}.gz`), packed)
     whole += body.length; sent += packed.length
     if (basename(name).startsWith('app') || extname(name) === '.css') console.log(`${name}  ${(body.length / 1024).toFixed(1)} kB, ${(packed.length / 1024).toFixed(1)} kB packed`)

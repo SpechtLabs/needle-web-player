@@ -27,6 +27,9 @@ const shapes = {
   right: <path {...line} d="m9.5 5 7 7-7 7" />,
   settings: <g {...line}><path d="M4 7h9M17.5 7H20M4 17h2.5M11 17h9" /><circle cx="15.2" cy="7" r="2.2" /><circle cx="8.7" cy="17" r="2.2" /></g>,
   volume: <g {...line}><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" /><path d="M15.5 9.5a4 4 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10" /></g>,
+  heart: <path {...line} d="M12 20C6.5 15.9 3.8 12.9 3.8 9.4A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8.2 2.4c0 3.5-2.7 6.5-8.2 10.6z" />,
+  loved: <path {...solid} d="M12 20C6.5 15.9 3.8 12.9 3.8 9.4A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8.2 2.4c0 3.5-2.7 6.5-8.2 10.6z" />,
+  playing: <g {...line}><rect x="4" y="4" width="16" height="16" rx="3.5" /><path fill="currentColor" d="M10 8.8v6.4l5-3.2z" /></g>,
   check: <path {...line} d="m5 12.5 4.5 4.5L19 7.5" />,
 } satisfies Record<string, JSX.Element>
 export type IconName = keyof typeof shapes

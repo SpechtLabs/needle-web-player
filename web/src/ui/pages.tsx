@@ -1,18 +1,20 @@
 import { signal } from '@preact/signals'
 import { Fragment, type ComponentChildren } from 'preact'
-import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { byName, type Album, type Artist, type Song } from '../library.ts'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { byName, newest, type Album, type Artist, type Song } from '../library.ts'
+import { recentAlbums } from '../marks.ts'
 import * as M from '../model.ts'
 import { upcoming, type Entry } from '../queue.ts'
 import { isStraight } from '../rest.ts'
 import { at, href, open, pageKey, replace, type Page } from '../route.ts'
-import { count, length, sum } from '../say.ts'
+import { count, day, length, sum } from '../say.ts'
 import type { Quality } from '../sound.ts'
+import type { Reason } from '../taste.ts'
 import { Bars, Icon } from './icons.tsx'
 import { Line, Results, hitsBelow } from './line.tsx'
 import { Note, SongList, type Row } from './list.tsx'
 import { groundOf, isMac, isTouch, keyName, shape } from './look.ts'
-import { listsItem, showMenu, type Item } from './menu.tsx'
+import { listsItem, showMenu, songItems, type Item } from './menu.tsx'
 import { Button, Cover, coversOf, IconButton, Mosaic, PlayButtons } from './parts.tsx'
 import { beginList, forNew, found, isSearching, isTyping, searchText, wantLine } from './typing.ts'
 
@@ -27,13 +29,13 @@ export function Scroll({ children, class: c = '', id }: { children: ComponentChi
 }
 
 /** Other layouts have the sidebar, and the browser's own button. */
-const BackButton = () => shape.value === 'phone' && ['playlist', 'album', 'artist', 'settings', 'new'].includes(at.value.page) && <IconButton icon="back" label="Back" class="go-back" onClick={() => (history.length > 1 ? history.back() : open('home'))} />
+const BackButton = () => shape.value === 'phone' && ['playlist', 'album', 'artist', 'favorites', 'songs', 'albums', 'artists', 'queue', 'settings', 'new'].includes(at.value.page) && <IconButton icon="back" label="Back" class="go-back" onClick={() => (history.length > 1 ? history.back() : open('home'))} />
 
 function Head({ title, meta, children }: { title: string; meta?: ComponentChildren; children?: ComponentChildren }) {
   return <header class="head">{BackButton()}<div class="head-names"><h1>{title}</h1>{meta && <p class="meta">{meta}</p>}</div>{children && <div class="head-does">{children}</div>}</header>
 }
 /** The head of a playlist or an album takes the colour of the sleeve's edge. */
-function SleeveHead({ title, by, meta, cover, art, children, more, rename }: { title: string; by?: ComponentChildren; meta: string; cover: string; art: ComponentChildren; children: ComponentChildren; more: (e: MouseEvent) => void; rename?: { done: (name: string | null) => void } | null }) {
+function SleeveHead({ title, by, meta, cover, art, children, more, rename }: { title: string; by?: ComponentChildren; meta: string; cover: string; art: ComponentChildren; children: ComponentChildren; more?: (e: MouseEvent) => void; rename?: { done: (name: string | null) => void } | null }) {
   const g = groundOf(cover)
   return <header class={`sleeve-head ${g.class}`} style={g.style}>
     {BackButton()}
@@ -43,7 +45,7 @@ function SleeveHead({ title, by, meta, cover, art, children, more, rename }: { t
         : <h1 class={title.length > 28 ? 'long' : ''}>{title}</h1>}
       {by && <p class="by">{by}</p>}
       <p class="meta">{meta}</p>
-      <div class="sleeve-does">{children}<IconButton icon="more" label={`More for ${title}`} class="round" onClick={more} /></div>
+      <div class="sleeve-does">{children}{more && <IconButton icon="more" label={`More for ${title}`} class="round" onClick={more} />}</div>
     </div>
   </header>
 }
@@ -55,17 +57,35 @@ const ids = (songs: readonly Song[]) => songs.map((s) => s.id)
 const settingsButton = () => shape.value === 'phone' && <IconButton icon="settings" label="Settings" onClick={() => open('settings')} />
 
 export function Home() {
-  const lib = M.library.value, lists = M.lists.value, last = M.lately.value.map((h) => h.source).find((s) => (s.kind === 'playlist' ? M.list(s.id)?.songs.length : s.kind === 'album' ? lib.album(s.id) : false))
-  const first = last?.kind === 'playlist' ? M.list(last.id) : last ? undefined : lists.find((l) => l.songs.length), album = last?.kind === 'album' ? lib.album(last.id) : undefined
-  const heard = M.songsLately.value.flatMap((id) => lib.song(id) ?? []).slice(0, 8), news = useMemo(() => [...lib.albums].sort((a, b) => (a.created < b.created ? 1 : -1)).slice(0, 18), [lib])
+  const lib = M.library.value, lists = M.lists.value, phone = shape.value === 'phone', last = M.recentSources.value.find((s) => s.kind === 'playlist' && M.list(s.id)?.songs.length)?.id
+  const top = (last ? M.list(last) : undefined) ?? lists.find((l) => l.songs.length), news = useMemo(() => newest(lib.albums).slice(0, 12), [lib])
+  const { picks } = M, mixed = picks.value.songs.flatMap((p) => { const song = lib.song(p.id); return song ? [{ song, reason: p.reason }] : [] }), knows = mixed.some((x) => x.reason.kind !== 'detour'), songs = mixed.map((x) => x.song)
+  const loved = M.lovedSongs.value, albums = picks.value.albums.flatMap((p) => { const album = lib.album(p.id); return album ? [{ album, reason: p.reason }] : [] })
+  useEffect(M.pick)
+  // Playlists and albums that were on, without the one that stands on top already.
+  const put = M.recentSources.value.filter((s) => s.id !== top?.id), there = new Set(put.map((s) => s.id)), heard = [...put.map((s) => s.id), ...recentAlbums(M.history.value, 12).filter((id) => !there.has(id))].slice(0, 12)
+  const tiles = heard.flatMap((id) => { const l = M.list(id), a = lib.album(id); return l ? [<ListTile key={id} list={l} sub="Playlist" />] : a ? [<AlbumTile key={id} album={a} />] : [] })
   return <Scroll class="pad">
-    <Head title="Home">{shape.value === 'phone' && <IconButton icon="plus" label="New playlist" onClick={() => beginList()} />}{settingsButton()}</Head>
-    {first ? <Hero label={last ? 'Last played' : 'Start here'} title={first.name} songs={first.songs} source={M.listSource(first)} /> : album ? <Hero label="Last played" title={album.name} songs={ids(album.songs)} source={M.albumSource(album)} />
+    <Head title="Home">{phone && settingsButton()}</Head>
+    {top ? <Hero label={top.id === last ? 'Last played' : 'Start here'} title={top.name} songs={top.songs} source={M.listSource(top)} />
       : <section class="first"><h2 class="big">Make your first playlist</h2><p>Give it a name, then type the songs you want in it.</p><div class="buttons"><Button main icon="plus" onClick={() => beginList()}>New playlist</Button><Button icon="shuffle" onClick={() => M.shuffle({ kind: 'songs', id: '', title: 'all songs' }, ids(lib.songs))}>Shuffle all</Button></div></section>}
-    {lists.length > 1 && <Shelf title="Playlists" all="playlists"><div class="tiles two-lines">{lists.filter((l) => l !== first).map((l) => <ListTile key={l.id} list={l} />)}</div></Shelf>}
-    {heard.length > 0 && <Shelf title="Songs you played lately"><div class="columns">{heard.map((s) => <SmallSong key={s.id} song={s} />)}</div></Shelf>}
-    <Shelf title="New in your library" all="albums"><div class="tiles two-lines">{news.map((a) => <AlbumTile key={a.id} album={a} />)}</div></Shelf>
+    {songs.length > 0 && <Shelf title="Picked for today" under={knows ? 'From what you play, love and collect' : 'Play a few songs, and these will fit you better'} play={() => M.put(M.mix, ids(songs))}>
+      <Rail songs label="Picked for today">{mixed.map(({ song, reason }, i) => <SmallSong key={song.id} song={song} note={said(reason, knows)} play={() => M.put(M.mix, ids(songs), i)} />)}</Rail></Shelf>}
+    {tiles.length > 0 && <Shelf title="Played lately"><Rail label="Played lately">{tiles}</Rail></Shelf>}
+    {loved.length > 0 && <Shelf title="Favorites" all="favorites" play={() => M.put(M.favorites, ids(loved))}><Rail songs label="Favorites">{loved.slice(0, 12).map((s, i) => <SmallSong key={s.id} song={s} play={() => M.put(M.favorites, ids(loved), i)} />)}</Rail></Shelf>}
+    {albums.length > 2 && <Shelf title="Hardly played yet" under={knows ? 'The ones closest to what you like first' : undefined}><Rail label="Hardly played yet">{albums.map(({ album, reason }) => <AlbumTile key={album.id} album={album} note={said(reason, knows)} />)}</Rail></Shelf>}
+    {news.length > 0 && <Shelf title="New in your library" all="albums"><Rail label="New in your library">{news.map((a) => <AlbumTile key={a.id} album={a} />)}</Rail></Shelf>}
   </Scroll>
+}
+/** Why something was picked. If it's the artist, the name stands right beside it and says enough. */
+function said(r: Reason, knows: boolean): string | undefined {
+  switch (r.kind) {
+    case 'genre': return `You like ${r.name}`
+    case 'company': return 'Goes with your playlists'
+    case 'again': return 'One you know'
+    case 'fresh': return 'New here'
+    case 'detour': return knows ? 'For a change' : undefined
+  }
 }
 function Hero({ label, title, songs, source }: { label: string; title: string; songs: readonly string[]; source: Parameters<typeof M.put>[0] }) {
   const covers = coversOf(songs, 4), g = groundOf(covers[0] ?? ''), on = M.isOn(source.kind, source.id), plays = on && M.player.playing.value
@@ -75,21 +95,49 @@ function Hero({ label, title, songs, source }: { label: string; title: string; s
     <button type="button" class="disc" aria-label={plays ? 'Pause' : `Play ${title}`} onClick={() => (on ? M.toggle() : M.put(source, songs))}><Icon name={plays ? 'pause' : 'play'} /></button>
   </section>
 }
-const Shelf = ({ title, all, children }: { title: string; all?: Page; children: ComponentChildren }) => <section class="shelf"><h2>{all ? <a href={href(all)}>{title}<Icon name="right" /></a> : title}</h2>{children}</section>
-
-function Tile({ to, title, sub, art, play, now }: { to: string; title: string; sub: string; art: ComponentChildren; play: () => void; now?: boolean }) {
-  return <div class={now ? 'tile now' : 'tile'}><a href={to}>{art}<span class="tile-title">{now && <Bars still={!M.player.playing.value} />}<span>{title}</span></span><span class="tile-sub">{sub}</span></a><button type="button" class="disc" aria-label={`Play ${title}`} onClick={play}><Icon name="play" /></button></div>
+const Shelf = ({ title, all, under, play, children }: { title: string; all?: Page; under?: string; play?: () => void; children: ComponentChildren }) => <section class="shelf">
+  <header><div><h2>{all ? <a href={href(all)}>{title}<Icon name="right" /></a> : title}</h2>{under && <p>{under}</p>}</div>{play && <button type="button" class="disc" aria-label={`Play ${title}`} onClick={play}><Icon name="play" /></button>}</header>{children}</section>
+/** A row that goes on past the edge. A finger or a trackpad pushes it, and a mouse gets buttons. */
+function Rail({ songs, label, children }: { songs?: boolean; label: string; children: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null), [ends, set] = useState({ start: true, end: true })
+  const look = () => { const e = ref.current; if (e) { const start = e.scrollLeft < 8, end = e.scrollLeft + e.clientWidth > e.scrollWidth - 8; set((o) => (o.start === start && o.end === end ? o : { start, end })) } }
+  useLayoutEffect(() => { look(); const o = new ResizeObserver(look); o.observe(ref.current!); return () => o.disconnect() }, [children])
+  const push = (d: number) => ref.current?.scrollBy({ left: d * (ref.current.clientWidth - 80), behavior: 'smooth' })
+  // Everything in it can be reached with the keyboard, so the buttons are for the pointer only.
+  return <div class="rail"><div class={songs ? 'rail-row rail-songs' : 'rail-row'} ref={ref} role="group" aria-label={label} onScroll={look}>{children}</div>
+    {!ends.start && <button type="button" class="push back" tabIndex={-1} aria-hidden="true" onClick={() => push(-1)}><Icon name="back" /></button>}{!ends.end && <button type="button" class="push" tabIndex={-1} aria-hidden="true" onClick={() => push(1)}><Icon name="right" /></button>}</div>
 }
-const ListTile = ({ list: l }: { list: M.List }) => <Tile to={href('playlist', l.id)} title={l.name} sub={count(l.songs.length, 'song')} art={<Mosaic songs={l.songs} name={l.name} />} play={() => M.put(M.listSource(l), l.songs)} now={M.isOn('playlist', l.id)} />
-export const AlbumTile = ({ album: a, year }: { album: Album; year?: boolean }) => <Tile to={href('album', a.id)} title={a.name} sub={year ? String(a.year || '') : a.artist} art={<Cover id={a.cover} name={a.name} size={480} />} play={() => M.put(M.albumSource(a), ids(a.songs))} now={M.isOn('album', a.id)} />
-const SmallSong = ({ song: s }: { song: Song }) => <button type="button" class={M.isNow(s.id) ? 'small-song now' : 'small-song'} onClick={() => M.playNow(s.id)}><Cover id={M.library.value.coverOf(s)} /><span class="names"><span class="title">{M.isNow(s.id) && <Bars still={!M.player.playing.value} />}<span>{s.title}</span></span><span class="artist">{s.artist}</span></span></button>
+
+function Tile({ to, title, sub, note, art, play, now, menu }: { to: string; title: string; sub: string; note?: string; art: ComponentChildren; play?: () => void; now?: boolean; menu?: () => Item[] }) {
+  return <div class={now ? 'tile now' : 'tile'} onContextMenu={menu && ((e) => showMenu(title, menu(), e))}><a href={to}>{art}<span class="tile-title">{now && <Bars still={!M.player.playing.value} />}<span>{title}</span></span><span class="tile-sub">{sub}</span>{note && <span class="tile-sub">{note}</span>}</a>{play && <button type="button" class="disc" aria-label={`Play ${title}`} onClick={play}><Icon name="play" /></button>}</div>
+}
+const ListTile = ({ list: l, sub }: { list: M.List; sub?: string }) => <Tile to={href('playlist', l.id)} title={l.name} sub={sub ?? count(l.songs.length, 'song')} art={<Mosaic songs={l.songs} name={l.name} />} play={() => M.put(M.listSource(l), l.songs)} now={M.isOn('playlist', l.id)} menu={() => listItems(l)} />
+export const AlbumTile = ({ album: a, year, note }: { album: Album; year?: boolean; note?: string }) => <Tile to={href('album', a.id)} title={a.name} sub={year ? String(a.year || '') : a.artist} note={note} art={<Cover id={a.cover} name={a.name} size={480} />} play={() => M.put(M.albumSource(a), ids(a.songs))} now={M.isOn('album', a.id)}
+  menu={() => [{ label: 'Play', act: () => M.put(M.albumSource(a), ids(a.songs)) }, ...songItems(a.songs).filter((i) => i.label !== 'Play now'), { label: 'Go to artist', line: true, act: () => open('artist', a.artistId || a.artist) }]} />
+const SmallSong = ({ song: s, note, play }: { song: Song; note?: string; play?: () => void }) => <button type="button" class={M.isNow(s.id) ? 'small-song now' : 'small-song'} onClick={play ?? (() => M.playNow(s.id))} onContextMenu={(e) => showMenu(s.title, songItems([s]), e)}><Cover id={M.library.value.coverOf(s)} /><span class="names"><span class="title">{M.isNow(s.id) && <Bars still={!M.player.playing.value} />}<span>{s.title}</span></span><span class="artist">{s.artist}{note && ` · ${note}`}</span></span></button>
 
 // MARK: playlists
 
 export function Playlists() {
-  const lists = M.lists.value
-  return <Scroll class="pad"><LibraryHead title="Playlists" meta={count(lists.length, 'playlist')}><Button icon="plus" onClick={() => beginList()}>New playlist</Button></LibraryHead>
-    {lists.length ? <div class="tiles">{lists.map((l) => <ListTile key={l.id} list={l} />)}</div> : <Note>No playlists yet. Name one, then type the songs you want in it.</Note>}</Scroll>
+  const lists = M.lists.value, phone = shape.value === 'phone'
+  return <Scroll class="pad"><Head title="Playlists" meta={phone ? undefined : count(lists.length, 'playlist')}>{phone ? <><IconButton icon="plus" label="New playlist" onClick={() => beginList()} />{settingsButton()}</> : <Button icon="plus" onClick={() => beginList()}>New playlist</Button>}</Head>
+    {lists.length || phone ? <div class="tiles">{phone && <FavoritesTile />}{lists.map((l) => <ListTile key={l.id} list={l} />)}</div> : null}{!lists.length && <Note>No playlists yet. Name one, then type the songs you want in it.</Note>}</Scroll>
+}
+/** Wider windows have them in the sidebar. */
+function FavoritesTile() {
+  const songs = M.lovedSongs.value
+  return <Tile to={href('favorites')} title="Favorites" sub={songs.length ? count(songs.length, 'song') : 'None yet'} now={M.isOn('songs', 'favorites')} art={<span class="with-heart">{songs.length ? <Mosaic songs={ids(songs)} name="Favorites" /> : <span class="cover" />}<span class="badge"><Icon name="loved" /></span></span>} play={songs.length ? () => M.put(M.favorites, ids(songs)) : undefined} />
+}
+/** Every song with a heart, the last one given on top. */
+export function Favorites() {
+  const songs = M.lovedSongs.value, all = ids(songs), rows = useMemo(() => toRows(songs), [songs]), place = (p: ReadonlySet<number>) => [...p].map((i) => all[i]!)
+  return <Scroll>
+    <SleeveHead title="Favorites" meta={songs.length ? sum(songs) : 'Nothing here yet'} cover={coversOf(all, 1)[0] ?? ''} art={<Mosaic songs={all} name="Favorites" />}
+      more={songs.length ? (e) => showMenu('Favorites', [{ label: 'Play next', act: () => M.playNext(all) }, { label: 'Add to queue', act: () => M.addToQueue(all) }, listsItem(all)], e) : undefined}>
+      <PlayButtons empty={!songs.length} play={() => M.put(M.favorites, all)} mix={() => M.shuffle(M.favorites, all)} />
+    </SleeveHead>
+    <div class="body">{songs.length ? <SongList rows={rows} label="Favorites" albums onOpen={(i) => M.put(M.favorites, all, i)} remove={(p) => M.love(place(p), false)} removes="Remove from Favorites" /> : <Note>Give a song a heart and it stands here.{shape.value === 'phone' ? '' : ' L does it for the one that plays.'}</Note>}</div>
+  </Scroll>
 }
 
 const renaming = signal('')
@@ -181,11 +229,23 @@ export function QueuePage() {
 
 // MARK: library
 
-const shelves: [Page, string][] = [['playlists', 'Playlists'], ['songs', 'Songs'], ['albums', 'Albums'], ['artists', 'Artists']]
+/** The library on a phone: what's in it as a set list, large and with its numbers, and under that the sleeves that came last. */
+export function LibraryFront() {
+  const lib = M.library.value, news = useMemo(() => newest(lib.albums).slice(0, 13), [lib]), first = news[0]
+  const lines: [Page, string, number][] = [['songs', 'Songs', lib.songs.length], ['albums', 'Albums', lib.albums.length], ['artists', 'Artists', lib.artists.length]]
+  return <Scroll class="pad"><Head title="Library">{settingsButton()}</Head>
+    <nav class="set" aria-label="Library">{lines.map(([p, name, n]) => <a key={p} href={href(p)}><span>{name}</span><small>{n.toLocaleString('en')}</small></a>)}</nav>
+    {first && <Shelf title="New in your library"><Latest album={first} /><div class="tiles">{news.slice(1).map((a) => <AlbumTile key={a.id} album={a} />)}</div></Shelf>}</Scroll>
+}
+/** The album that came last, in the colour of its sleeve. */
+function Latest({ album: a }: { album: Album }) {
+  const g = groundOf(a.cover)
+  return <a class={`latest ${g.class}`} style={g.style} href={href('album', a.id)}><Cover id={a.cover} name={a.name} size={480} eager /><span class="latest-names">{a.created && <small>Added {day(a.created)}</small>}<b class="big">{a.name}</b><span>{a.artist}</span></span></a>
+}
+/** A phone has less room beside the title, so what belongs to the list goes under it. */
 function LibraryHead({ title, meta, children }: { title: string; meta: string; children?: ComponentChildren }) {
   const phone = shape.value === 'phone'
-  return <><Head title={phone ? 'Library' : title} meta={phone ? undefined : meta}>{phone ? settingsButton() : children}</Head>
-    {phone && <><nav class="segments" aria-label="Library">{shelves.map(([p, name]) => <a key={p} href={href(p)} aria-current={at.value.page === p ? 'page' : undefined}>{name}</a>)}</nav><div class="under-segments"><p class="meta">{meta}</p><div class="head-does">{children}</div></div></>}</>
+  return <><Head title={title} meta={phone ? undefined : meta}>{phone ? undefined : children}</Head>{phone && <div class="under-head"><p class="meta">{meta}</p><div class="head-does">{children}</div></div>}</>
 }
 function Sort<T extends string>({ value, options, onPick }: { value: T; options: [T, string][]; onPick: (v: T) => void }) {
   return <label class="sort"><span class="hidden">Sort by</span><select value={value} onChange={(e) => onPick(e.currentTarget.value as T)}>{options.map(([v, name]) => <option key={v} value={v}>{name}</option>)}</select><Icon name="down" /></label>
@@ -210,7 +270,7 @@ type SongSort = 'title' | 'artist' | 'new'
 const songSort = signal<SongSort>('title')
 export function Songs() {
   const lib = M.library.value, sort = songSort.value
-  const songs = useMemo(() => (sort === 'title' ? lib.songs : sort === 'artist' ? lib.albums.flatMap((a) => a.songs) : [...lib.albums].sort((a, b) => (a.created < b.created ? 1 : -1)).flatMap((a) => a.songs)), [lib, sort])
+  const songs = useMemo(() => (sort === 'title' ? lib.songs : sort === 'artist' ? lib.albums.flatMap((a) => a.songs) : newest(lib.albums).flatMap((a) => a.songs)), [lib, sort])
   const rows = useMemo(() => toRows(songs), [songs]), names = useMemo(() => (sort === 'new' ? [] : songs.map((s) => (sort === 'title' ? s.title : lib.album(s.albumId)?.artist ?? s.artist))), [songs])
   return <><Scroll class={names.length >= 60 ? 'pad lettered' : 'pad'}>
     <LibraryHead title="Songs" meta={sum(songs)}><Sort value={sort} options={[['title', 'Title'], ['artist', 'Artist'], ['new', 'Newest']]} onPick={(v) => { songSort.value = v }} /><Button icon="shuffle" onClick={() => M.shuffle({ kind: 'songs', id: '', title: 'all songs' }, ids(songs))}>Shuffle</Button></LibraryHead>
@@ -222,7 +282,7 @@ type AlbumSort = 'artist' | 'name' | 'year' | 'new'
 const albumSort = signal<AlbumSort>('artist')
 export function Albums() {
   const lib = M.library.value, sort = albumSort.value
-  const albums = useMemo(() => (sort === 'artist' ? lib.albums : [...lib.albums].sort((a, b) => (sort === 'name' ? byName(a.name, b.name) : sort === 'year' ? b.year - a.year : a.created < b.created ? 1 : -1))), [lib, sort])
+  const albums = useMemo(() => (sort === 'artist' ? lib.albums : sort === 'new' ? newest(lib.albums) : [...lib.albums].sort((a, b) => (sort === 'name' ? byName(a.name, b.name) : b.year - a.year))), [lib, sort])
   return <Scroll class="pad"><LibraryHead title="Albums" meta={count(albums.length, 'album')}><Sort value={sort} options={[['artist', 'Artist'], ['name', 'Title'], ['year', 'Year'], ['new', 'Newest']]} onPick={(v) => { albumSort.value = v }} /></LibraryHead>
     <div class="tiles">{albums.map((a) => <AlbumTile key={a.id} album={a} />)}</div></Scroll>
 }
@@ -271,14 +331,14 @@ export function Search() {
 
 export function Settings() {
   const lib = M.library.value, keys: [string, string][] = [
-    ['Space', 'Play or pause'], ['/', 'Type into the line of this page, or search'], [`${keyName.mod}K`, 'Search'], [`${keyName.mod}Z`, 'Take back the last change to a playlist or the queue'], ['Shift ← →', 'Previous or next song'], ['P', 'Now playing'],
+    ['Space', 'Play or pause'], ['/', 'Type into the line of this page, or search'], [`${keyName.mod}K`, 'Search'], [`${keyName.mod}Z`, 'Take back the last change to a playlist or the queue'], ['Shift ← →', 'Previous or next song'], ['P', 'Now playing'], ['L', 'Give the song that plays a heart, or take it back'],
     ['↩', 'In the line: what the line is for'], [`${keyName.mod}↩`, 'In the line: play next'], [`${keyName.shift}↩`, 'In the line: add to the queue'], [`${keyName.alt}↩`, 'In the line: play now'], ['↑ ↓', 'Pick a song, with Shift several'], [`${keyName.alt}↑ ↓`, 'In a list: move the song'], [isMac ? '⌫' : 'Del', 'In a list: remove the song'], ['M', "In a list: open the song's menu"], ['Esc', 'Give back one thing at a time'],
   ]
   return <Scroll class="pad settings"><Head title="Settings" />
     <section><h2>Sound</h2><fieldset><legend class="hidden">What to play</legend>{([['original', 'As it is on the server', 'Files this browser can’t play are converted.'], ['opus192', 'Smaller files', 'Opus at 192 kbit/s. Small files stay as they are.'], ['opus96', 'Smallest files', 'Opus at 96 kbit/s, for a slow or costly connection.']] as [Quality, string, string][]).map(([v, name, note]) =>
       <label class="choice" key={v}><input type="radio" name="quality" checked={M.quality.value === v} onChange={() => { M.quality.value = v; M.say('Counts from the next song on') }} /><span><b>{name}</b><small>{note}</small></span></label>)}</fieldset></section>
     <section><h2>Server</h2><dl><dt>Signed in as</dt><dd>{M.user.value}</dd><dt>Library</dt><dd>{count(lib.songs.length, 'song')}, {count(lib.albums.length, 'album')}</dd><dt>State</dt><dd>{M.isOffline.value ? "Can't be reached" : M.waiting.value ? `${count(M.waiting.value, 'playlist')} still to send` : 'Connected'}</dd></dl>
-      <p class="meta">needle writes playlists on the server and nothing else. What you played stays in this browser.</p>
+      <p class="meta">needle writes your playlists, hearts, ratings and plays to the server. It changes nothing else there.</p>
       <div class="buttons">{isStraight() ? <a class="button" href="app/">Open Navidrome</a> : <Button onClick={() => void M.leave()}>Sign out</Button>}</div></section>
     {shape.value !== 'phone' && <section><h2>Keys</h2><dl class="keys">{keys.map(([k, what]) => <Fragment key={k}><dt><kbd>{k}</kbd></dt><dd>{what}</dd></Fragment>)}</dl></section>}
   </Scroll>
