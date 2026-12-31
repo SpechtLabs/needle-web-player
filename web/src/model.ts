@@ -9,6 +9,7 @@ import * as Q from './queue.ts'
 import { at, open, renamePage, replace } from './route.ts'
 import { count } from './say.ts'
 import type { Quality } from './sound.ts'
+import { steered, steerState, type Steer } from './steer.ts'
 import { Taste, type Picks } from './taste.ts'
 import { forgetAll, read, recall, remember, wipe, write } from './store.ts'
 
@@ -158,14 +159,27 @@ export function love(songs: readonly string[], on: boolean, silent = false) {
 }
 
 /** Ratings on their way to the server, and those it has while the library still shows the ones from before. Zero takes one away. */
-interface Ratings { waiting: Record<string, number>; sent: Record<string, number> }
+interface Ratings { waiting: Record<string, number>; sent: Record<string, number>; /** What the server has for artists. */ artists?: Record<string, number> }
 const ratings = signal<Ratings>({ waiting: {}, sent: {} })
 export const rating = (id: string) => ratings.value.waiting[id] ?? ratings.value.sent[id] ?? library.value.song(id)?.rating ?? 0
+export const artistRating = (id: string) => ratings.value.waiting[id] ?? ratings.value.sent[id] ?? ratings.value.artists?.[id] ?? 0
+const wait = (all: [string, number][]) => { ratings.value = { ...ratings.value, waiting: { ...ratings.value.waiting, ...Object.fromEntries(all) } } }
 export function rate(songs: readonly string[], stars: number) {
-  ratings.value = { ...ratings.value, waiting: { ...ratings.value.waiting, ...Object.fromEntries(songs.filter((id) => rating(id) !== stars).map((id) => [id, stars])) } }
+  wait(songs.filter((id) => rating(id) !== stars).map((id) => [id, stars]))
   say(stars ? `Rated ${count(stars, 'star')}` : 'Rating removed')
   sendMarks()
 }
+
+/** Suggests songs, or an artist, more, less or never. The stars on the server say it, so every device knows. */
+export function steer(songs: readonly string[], artist: { id: string; name: string } | null, to: Steer) {
+  const ids = artist ? [artist.id] : songs, now = artist ? artistRating : rating, before = new Set(ids.map(now))
+  const stars = steered(before.size === 1 ? [...before][0]! : 0, to)
+  wait(ids.map((id): [string, number] => [id, steered(now(id), to)]).filter(([id, n]) => now(id) !== n))
+  say(stars === 1 ? `${artist ? `${artist.name} won't` : "Won't"} be suggested again` : `${artist ? `${artist.name}: suggested` : 'Suggested'} ${steerState(stars) ?? 'as usual again'}`)
+  sendMarks()
+}
+/** What was ruled out, to be able to take it back. */
+export const never = computed(() => ({ artists: library.value.artists.filter((a) => artistRating(a.id) === 1), songs: library.value.songs.filter((s) => rating(s.id) === 1) }))
 
 export const history = signal<K.History>(K.noHistory)
 interface Listening { key: number; song: Song; began: number; heard: number; last: number; clock: number; counted: boolean }
@@ -207,7 +221,7 @@ async function syncMarks() {
     do {
       marksAgain = false
       // Each on its own: a server that refuses one of them may still take the others.
-      for (const part of [syncHearts, sendRatings, sendPlays]) try { await part() } catch (e) { problem(e); if (isOffline.value) return }
+      for (const part of [syncHearts, readRatings, sendRatings, sendPlays]) try { await part() } catch (e) { problem(e); if (isOffline.value) return }
     } while (marksAgain)
   }
   try { await (navigator.locks ? navigator.locks.request('needle.marks', run) : run()) } finally { isSendingMarks = false }
@@ -228,14 +242,24 @@ async function syncHearts() {
   for (const [on, all] of [[true, Object.keys(wanted.given).sort((a, b) => wanted.given[a]! - wanted.given[b]!)], [false, wanted.taken]] as const)
     for (let i = 0; i < all.length; i += 50) await send(on, all.slice(i, i + 50))
 }
+/** Every few minutes is enough, the list of artists can be long. */
+let ratingsAt = 0
+async function readRatings() {
+  if (Date.now() - ratingsAt < 120e3) return
+  const sent = ratings.value.sent, artists = await api.artistRatings()
+  ratingsAt = Date.now()
+  const isArtist = (id: string) => !library.value.song(id)
+  // What was sent before this was read is in there. Another device may have changed it since.
+  ratings.value = { ...ratings.value, artists, sent: Object.fromEntries(Object.entries(ratings.value.sent).filter(([id, n]) => !(isArtist(id) && sent[id] === n))) }
+}
 async function sendRatings() {
   for (const [id, stars] of Object.entries(ratings.value.waiting)) {
     let gone = false
     try { await api.rate(id, stars) } catch (e) { if (!isGone(e)) throw e; gone = true }
-    const { waiting, sent } = ratings.value, left = { ...waiting }
+    const { waiting, sent, ...rest } = ratings.value, left = { ...waiting }
     // Rated again in the meantime: that one is still to be sent.
     if (left[id] === stars) delete left[id]
-    ratings.value = { waiting: left, sent: gone ? sent : { ...sent, [id]: stars } }
+    ratings.value = { ...rest, waiting: left, sent: gone ? sent : { ...sent, [id]: stars } }
   }
 }
 async function sendPlays() {
@@ -259,14 +283,18 @@ export const picks = signal<Picks>({ songs: [], albums: [] })
 /** The server was asked once, so the picks don't change under somebody's eyes a moment later. */
 const hasLooked = signal(false)
 let pickedFor = ''
+/** Every song and artist with stars. */
+export const steering = computed(() => [...library.value.songs.map((s) => [s.id, rating(s.id)]), ...library.value.artists.map((a) => [a.id, artistRating(a.id)])].filter((x) => x[1]).join(' '))
 /** Costs nothing if nothing changed since the last time. While little is known yet, each bit more counts as well. */
 export function pick() {
   const lib = library.value, h = history.value, loved = K.lovedIds(hearts.value), l = lists.value
   if (!hasLooked.value || !lib.songs.length) return
-  const made = [new Date().toDateString(), user.value, lib.songs.length, newest(lib.albums)[0]?.created, Math.min(5, Math.floor(h.plays.length / 10)), Math.min(3, loved.length), Math.min(5, Math.floor(l.reduce((n, x) => n + x.songs.length, 0) / 20))].join()
+  const made = [new Date().toDateString(), user.value, lib.songs.length, newest(lib.albums)[0]?.created, Math.min(5, Math.floor(h.plays.length / 10)), Math.min(3, loved.length), Math.min(5, Math.floor(l.reduce((n, x) => n + x.songs.length, 0) / 20)), steering.value].join()
   if (made === pickedFor) return
   pickedFor = made
-  const p = new Taste({ library: lib, history: h, playlists: l.map((x) => x.songs), loved: new Set(loved), now: Date.now(), rating: (s) => rating(s.id), read: readAt }).picks()
+  const taste = (now: number) => new Taste({ library: lib, history: h, playlists: l.map((x) => x.songs), loved: new Set(loved), now, rating: (s) => rating(s.id), artist: artistRating, read: readAt })
+  // As things stood when the day began, so that steering one song doesn't turn the others over. On the first day that's nothing yet.
+  const morning = taste(new Date().setHours(0, 0, 0, 0)), p = (morning.isInformed ? morning : taste(Date.now())).picks()
   picks.value = p
   void write('picks', { made, picks: p })
 }
@@ -450,10 +478,12 @@ export async function refresh() {
   isRefreshing = true
   try {
     const now = await api.lastScan()
-    if (now !== scanned || state.value !== 'ready') {
-      const at = Date.now(), all = await api.library((n) => { progress.value = n })
+    // Ratings from other devices come with the songs, and no scan tells of them.
+    if (now !== scanned || state.value !== 'ready' || Date.now() - readAt > 3600e3) {
+      const at = Date.now(), sent = ratings.value.sent, all = await api.library((n) => { progress.value = n })
       batch(() => { library.value = new Library(all.songs, all.albums); if (state.value !== 'ready') restore() })
       scanned = now; readAt = at
+      ratings.value = { ...ratings.value, sent: Object.fromEntries(Object.entries(ratings.value.sent).filter(([id, n]) => !(library.value.song(id) && sent[id] === n))) }
       void write('library', { user: user.value, scan: now, form, at, ...all } satisfies Kept)
     }
     isOffline.value = false

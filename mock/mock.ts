@@ -7,7 +7,7 @@ import { coverOf, makeLibrary, type Song } from './library.ts'
 import { chord, flac, rate, wav } from './sound.ts'
 
 interface List { id: string; name: string; owner: string; readonly: boolean; changed: string; songs: Song[] }
-export interface Mock { server: Server; url: string; lists: List[]; calls: string[]; stars: Map<string, string>; ratings: Map<string, number>; plays: { id: string; time: number }[]; close(): Promise<void> }
+export interface Mock { server: Server; url: string; lists: List[]; calls: string[]; stars: Map<string, string>; ratings: Map<string, number>; plays: { id: string; time: number }[]; artistOf(song: string): string; close(): Promise<void> }
 
 /** With `header`, it takes the name a proxy sends there, and knows it once its own page was opened, like Navidrome. */
 export async function startMock({ port = 4599, extra = 0, playlists = true, header = '' } = {}): Promise<Mock> {
@@ -84,7 +84,8 @@ export async function startMock({ port = 4599, extra = 0, playlists = true, head
         for (const i of all) if (name === 'star') stars.set(i, new Date().toISOString()); else stars.delete(i)
         return send({})
       }
-      case 'setRating': if (!byId.has(id)) return fail(70, 'Song not found'); if (n('rating', 0)) ratings.set(id, n('rating', 0)); else ratings.delete(id); return send({})
+      case 'getArtists': return send({ artists: { index: [{ name: '#', artist: [...new Map(albums.map((a) => [a.artistId, a.artist]))].map(([id, name]) => ({ id, name, ...(ratings.get(id) ? { userRating: ratings.get(id) } : {}) })) }] } })
+      case 'setRating': if (!byId.has(id) && !albums.some((a) => a.artistId === id)) return fail(70, 'Not found'); if (n('rating', 0)) ratings.set(id, n('rating', 0)); else ratings.delete(id); return send({})
       case 'scrobble': if (!byId.has(id)) return fail(70, 'Song not found'); plays.push({ id, time: n('time', Date.now()) }); return send({})
       case 'getCoverArt': {
         const a = id.startsWith('al-') ? coverOf(id) : null, svg = a && cover(a, n('size', 600))
@@ -115,7 +116,7 @@ export async function startMock({ port = 4599, extra = 0, playlists = true, head
   await new Promise<void>((ok, no) => { server.once('error', no); server.listen(port, '127.0.0.1', ok) })
   const at = server.address()
   return {
-    server, lists, calls, stars, ratings, plays, url: `http://127.0.0.1:${typeof at === 'object' && at ? at.port : port}`,
+    server, lists, calls, stars, ratings, plays, artistOf: (id) => byId.get(id)!.artistId, url: `http://127.0.0.1:${typeof at === 'object' && at ? at.port : port}`,
     close: () => new Promise((ok) => { server.closeAllConnections(); server.close(() => ok()) }),
   }
 }

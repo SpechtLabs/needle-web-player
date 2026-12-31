@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { makeLibrary } from '../../mock/library.ts'
 import { Library, type Song } from '../src/library.ts'
 import { addPlay, addSkip, noHistory, type History } from '../src/marks.ts'
+import { steered } from '../src/steer.ts'
 import { Taste, type Evidence } from '../src/taste.ts'
 
 const raw = makeLibrary(), now = Date.UTC(2026, 11, 20, 12), days = 86400e3
@@ -36,6 +37,25 @@ test('old plays fade, and skips and low ratings count against', () => {
   assert.ok(fit(s, 'Wires') < 0)
   const bad = b.songs[0]!.id
   assert.ok(!taste({ rating: (x) => (x.id === bad ? 1 : 0) }).picks(200).songs.some((x) => x.id === bad))
+})
+test('ratings steer', () => {
+  const h = plays(album('Paper Harbour').songs, 40, 3), who = album('Paper Harbour').artistId
+  const picks = (e: Partial<Evidence>, d = 0) => taste({ history: h, now: now + d * days, ...e }).picks().songs.map((x) => lib.song(x.id)!)
+  const of = (n: number) => { let sum = 0; for (let d = 0; d < 20; d++) sum += picks({ artist: (id) => (id === who ? n : 0) }, d).filter((s) => s.artistId === who).length; return sum }
+  const usual = of(0), fewer = of(2)
+  assert.ok(usual > 20 && fewer < usual * 0.6, `${usual} ${fewer}`); assert.equal(of(1), 0)
+  const first = picks({})[0]!
+  assert.ok(!picks({ rating: (s) => (s.id === first.id ? 1 : 0) }).some((s) => s.id === first.id))
+  assert.ok(!taste({ history: h, artist: (id) => (id === who ? 1 : 0) }).picks().albums.some((a) => lib.album(a.id)!.artistId === who))
+})
+test('what happened after the moment does not count yet', () => {
+  const h = plays(album('Paper Harbour').songs, 2, 3), later = plays(album('Wires').songs, -0.2, 3)
+  assert.deepEqual(taste({ history: { ...h, plays: [...later.plays, ...h.plays] } }).picks(), taste({ history: h }).picks())
+})
+test('steering goes by stars', () => {
+  const all = [0, 3, 4, 5, 2, 1]
+  assert.deepEqual(all.map((n) => steered(n, 'more')), [4, 4, 5, 5, 0, 2]); assert.deepEqual(all.map((n) => steered(n, 'less')), [2, 2, 0, 4, 2, 2])
+  assert.equal(steered(5, 'never'), 1); assert.equal(steered(1, 'neutral'), 0)
 })
 test('company in playlists counts', () => {
   const [a, b] = [album('Wires'), album('Lemon Arcade')], t = taste({ playlists: [[a.songs[0]!.id, b.songs[0]!.id]], loved: new Set(a.songs.map((s) => s.id)) })
