@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.1...v0.1.2) (2026-12-31)
+
+
+### Features
+
+* suggest a song or an artist more, less or never ([#12](https://github.com/SpechtLabs/needle-web-player/issues/12)) ([599dcfb](https://github.com/SpechtLabs/needle-web-player/commit/599dcfb6cc889e2b2f7b65e0ffd23c944f4b6fa0))
+
 ## [0.1.1](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.0...v0.1.1) (2026-12-31)
 
 
