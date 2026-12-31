@@ -22,7 +22,9 @@ export function fit(c: RGB, dark: boolean): Ground {
 }
 
 const known = new Map<string, Signal<RGB | null>>()
-const key = 'needle.edges'
+/** The first ones were taken from the whole of wide pictures. */
+try { localStorage.removeItem('needle.edges') } catch { /* nothing there */ }
+const key = 'needle.edges2'
 let stored: Record<string, RGB> = {}
 try { stored = JSON.parse(localStorage.getItem(key) ?? '{}') } catch { /* starts empty */ }
 let saving = 0
@@ -37,6 +39,29 @@ export function edge(cover: string): Signal<RGB | null> {
   return s
 }
 
+/** The square in the middle, as big as the picture has it. */
+function drawMiddle(x: CanvasRenderingContext2D, img: HTMLImageElement, n: number) {
+  const w = img.naturalWidth, h = img.naturalHeight, side = Math.min(w, h)
+  x.drawImage(img, (w - side) / 2, (h - side) / 2, side, side, 0, 0, n, n)
+}
+let made: { cover: string; address: string | null } | null = null
+/** The middle of a cover that isn't square, as a picture of its own. Null for one that is. */
+export async function middle(cover: string): Promise<string | null> {
+  if (made?.cover === cover) return made.address
+  const img = new Image(), c = document.createElement('canvas')
+  img.src = coverAddress(cover, 1200)
+  try { await img.decode() } catch { return null }
+  let address: string | null = null
+  if (Math.max(img.naturalWidth, img.naturalHeight) > 1.02 * Math.min(img.naturalWidth, img.naturalHeight)) {
+    c.width = c.height = 600
+    const x = c.getContext('2d')
+    if (x) { drawMiddle(x, img, 600); const b = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/jpeg', 0.9)); address = b && URL.createObjectURL(b) }
+  }
+  if (made?.address) URL.revokeObjectURL(made.address)
+  made = { cover, address }
+  return address
+}
+
 async function look(cover: string, into: Signal<RGB | null>) {
   const img = new Image()
   img.src = coverAddress(cover, 160)
@@ -45,7 +70,7 @@ async function look(cover: string, into: Signal<RGB | null>) {
   c.width = c.height = n
   const x = c.getContext('2d', { willReadFrequently: true })
   if (!x) return
-  x.drawImage(img, 0, 0, n, n)
+  drawMiddle(x, img, n)
   const px = x.getImageData(0, 0, n, n).data, bins = new Map<number, [number, number, number, number]>()
   // The most common colour along the border, averaged over what's close to it.
   for (let i = 0; i < n * n; i++) {

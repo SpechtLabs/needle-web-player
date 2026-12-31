@@ -30,11 +30,11 @@ export const settle = async (p: Page) => { await p.waitForTimeout(200); await p.
 
 if (import.meta.main) {
   await mkdir(out, { recursive: true })
-  const d = await startDemo(), b = await launch()
+  const d = await startDemo({ port: Number(process.env.PORT ?? 4598), mockPort: Number(process.env.PORT ?? 4598) + 1, build: !process.env.BUILT }), b = await launch()
   try {
     for (const size of Object.keys(sizes)) for (const dark of [false, true]) {
       const name = (n: string) => `${size}-${n}${dark ? '-dark' : ''}`
-      const all = ['1home', '2list', '3typing', '4player', '5queue', '6search', '7songs', '8albums', '9album', 'artists', 'artist', 'menu', 'settings', 'new', 'playlists']
+      const all = ['1home', '2list', '3typing', '4player', '5queue', '6search', '7songs', '8albums', '9album', 'artists', 'artist', 'favorites', 'library', 'menu', 'settings', 'new', 'playlists']
       if (!all.some((n) => wants(name(n)))) continue
       const p = await visit(b, d.url, size, dark)
       const shot = async (n: string) => { if (!wants(name(n))) return; await settle(p); await p.screenshot({ path: join(out, `${isWebKit ? 'webkit-' : ''}${name(n)}.png`) }) }
@@ -57,6 +57,8 @@ if (import.meta.main) {
       await go(p, '/artists'); await shot('artists')
       await go(p, '/artist/ar-1'); await shot('artist')
       await go(p, '/playlists'); await shot('playlists')
+      await go(p, '/favorites'); await shot('favorites')
+      await go(p, '/library'); await shot('library')
       await go(p, '/settings'); await shot('settings')
       await go(p, '/new'); await shot('new')
       await go(p, '/playlist/pl-1'); await p.locator('.body .row .more').nth(2).click({ force: true }); await shot('menu')

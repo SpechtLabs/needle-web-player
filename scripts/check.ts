@@ -192,6 +192,55 @@ check('deleting can be taken back for a few seconds', async () => {
   await p.context().close()
 })
 
+check('hearts and ratings reach the server, and come from it', async () => {
+  const p = await open('laptop', '/playlist/pl-3'), id = 'so-3-2', starred = (x = id) => d.mock.stars.has(x)
+  await p.locator('.body .row-main').first().click(); const now = (await queue(p)).now!
+  assert.equal(starred(now), false)
+  const heart = p.locator('.column .heart')
+  await heart.click(); assert.equal(await heart.getAttribute('aria-pressed'), 'true'); await until('starred', () => starred(now))
+  await p.locator('.body .row').first().hover(); await p.locator('.body .row .more').first().click(); await p.getByRole('menuitem', { name: 'Rating' }).click(); await p.getByRole('menuitemradio', { name: '4 stars' }).click()
+  await until('rated', () => d.mock.ratings.get(now) === 4)
+  // Given on another device in the meantime: it's there after coming back to the page.
+  await go(p, '/favorites'); const before = (await titles(p)).length; assert.equal((await titles(p))[0], await p.locator('.column .big-title').innerText())
+  d.mock.stars.set('so-13-1', new Date(Date.now() + 1000).toISOString())
+  await p.evaluate(() => { window.dispatchEvent(new Event('online')) })
+  await until('the other one', async () => (await titles(p)).length === before + 1)
+  await p.locator('.body .row-main').nth(1).focus(); await p.keyboard.press('Delete'); await until('taken back', () => !starred(now))
+  await p.reload(); await p.waitForSelector('.body .row'); assert.equal((await titles(p)).length, before)
+  await p.context().close()
+})
+
+check('a play counts once it was heard for half its length, and only once', async () => {
+  const p = await open('laptop', '/album/al-20'), n = d.mock.plays.length, began = Date.now()
+  await p.locator('.body .row-main').first().click()
+  await until('counted', () => d.mock.plays.length > n, 9000)
+  assert.equal(d.mock.plays[n]!.id, 'so-20-1'); assert.ok(d.mock.plays[n]!.time >= began - 1000 && d.mock.plays[n]!.time < Date.now() - 2000, 'the time it began')
+  // Jumping to the end isn't listening.
+  await until('the second', async () => (await queue(p)).now === 'so-20-2', 9000)
+  await p.evaluate(() => { const w = (window as never as Win).needle.player; w.seek(5) }); await until('the third', async () => (await queue(p)).now === 'so-20-3')
+  await p.waitForTimeout(1200); assert.deepEqual(d.mock.plays.slice(n).map((x) => x.id), ['so-20-1'])
+  await p.locator('.transport .play').first().click(); await go(p, '/'); await p.getByRole('heading', { name: 'Played lately' }).waitFor()
+  await p.context().close()
+})
+
+check('songs are picked for today and stay the same after a restart', async () => {
+  const p = await open(), picked = () => p.getByRole('group', { name: 'Picked for today' }).locator('.title').allInnerTexts()
+  await until('picked', async () => (await picked()).length > 15)
+  const all = await picked(); assert.equal(new Set(all).size, all.length)
+  await p.reload(); await p.waitForSelector('.app'); await until('again', async () => (await picked()).length > 0); assert.deepEqual(await picked(), all)
+  await p.getByRole('button', { name: 'Play Picked for today' }).click(); assert.equal((await queue(p)).rest.length, all.length - 1)
+  await p.context().close()
+})
+
+check('a wide cover shows its middle, sharp and square', async () => {
+  const p = await open('laptop', '/album/al-18'), img = p.locator('.sleeve img')
+  await until('a larger one', () => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalHeight >= 478 && i.naturalWidth > i.naturalHeight))
+  assert.ok(await img.evaluate((i) => { const r = i.getBoundingClientRect(); return Math.abs(r.width - r.height) < 1 && getComputedStyle(i).objectFit === 'cover' }))
+  // The bars beside the picture are black, the sleeve is red.
+  const [r, g] = await p.locator('.sleeve-head').evaluate((e) => getComputedStyle(e).backgroundImage.match(/\d+/g)!.map(Number)); assert.ok(r! > 100 && r! > g!, `the head is ${r} ${g}`)
+  await p.context().close()
+})
+
 check('a touch adds, a long press drags, and a swipe scrolls', async () => {
   const p = await open('phone', '/playlist/pl-2')
   await p.locator('.line input').tap(); await p.keyboard.type('dynamo'); await p.locator('.hits .chip').first().tap()
@@ -216,7 +265,7 @@ check('nothing for axe to find', async () => {
   for (const [size, dark] of [['laptop', false], ['laptop', true], ['phone', false], ['phone', true], ['tablet', false]] as const) {
     const p = await visit(b, d.url, size, dark)
     await go(p, '/playlist/pl-1'); await p.locator('.body .row-main').nth(2).click()
-    for (const h of ['/', '/playlist/pl-1', '/playlist/pl-2', '/album/al-4', '/album/al-9', '/songs', '/albums', '/artists', '/artist/ar-1', '/queue', '/search', '/settings', '/new', '/playing']) {
+    for (const h of ['/', '/playlist/pl-1', '/playlist/pl-2', '/album/al-4', '/album/al-9', '/songs', '/albums', '/artists', '/artist/ar-1', '/favorites', '/library', '/playlists', '/queue', '/search', '/settings', '/new', '/playing']) {
       await go(p, h)
       if (h === '/search') await p.locator('.line input').fill('har')
       await p.waitForTimeout(350)

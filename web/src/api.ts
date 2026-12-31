@@ -62,10 +62,15 @@ type Raw = Record<string, unknown>
 const text = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '')
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 
+const names = (v: unknown, key: string) => (Array.isArray(v) ? (v as Raw[]).map((x) => text(x?.[key])).filter(Boolean) : [])
+function more(r: Raw): Partial<Song> {
+  const genres = names(r.genres, 'name'), people = names(r.artists, 'id'), g = genres.length ? genres : text(r.genre) ? [text(r.genre)] : []
+  return { ...(g.length ? { genres: g } : {}), ...(people.length > 1 ? { people } : {}), ...(num(r.playCount) ? { plays: num(r.playCount) } : {}), ...(num(r.userRating) ? { rating: num(r.userRating) } : {}) }
+}
 const toSong = (r: Raw): Song => ({
   id: text(r.id), title: text(r.title) || 'Untitled', artist: text(r.displayArtist) || text(r.artist) || 'Unknown artist', artistId: text(r.artistId), album: text(r.album), albumId: text(r.albumId),
   track: num(r.track), disc: num(r.discNumber) || 1, year: num(r.year), seconds: num(r.duration),
-  suffix: text(r.suffix).toLowerCase(), type: text(r.contentType), kbps: num(r.bitRate), hertz: num(r.samplingRate), bits: num(r.bitDepth), bytes: num(r.size),
+  suffix: text(r.suffix).toLowerCase(), type: text(r.contentType), kbps: num(r.bitRate), hertz: num(r.samplingRate), bits: num(r.bitDepth), bytes: num(r.size), ...more(r),
 })
 export type PlainAlbum = Omit<Album, 'songs' | 'seconds'>
 const toAlbum = (r: Raw): PlainAlbum => ({
@@ -114,5 +119,17 @@ export const replacePlaylist = (id: string, songs: readonly string[]) => call('c
 export const updatePlaylist = (id: string, change: { name?: string; add?: readonly string[]; remove?: readonly number[] }) =>
   call('updatePlaylist', { playlistId: id, ...(change.name === undefined ? {} : { name: change.name }), songIdToAdd: change.add ?? [], songIndexToRemove: change.remove ?? [] }, true)
 export const deletePlaylist = (id: string) => call('deletePlaylist', { id }, true)
+
+// MARK: hearts, ratings, plays
+
+export async function starred(): Promise<Record<string, number>> {
+  const r = await call<{ starred2?: { song?: Raw[] } }>('getStarred2')
+  return Object.fromEntries((r.starred2?.song ?? []).map((s) => [text(s.id), Date.parse(text(s.starred)) || 0]))
+}
+export const star = (on: boolean, ids: readonly string[]) => call(on ? 'star' : 'unstar', { id: ids }, true)
+export const rate = (id: string, rating: number) => call('setRating', { id, rating }, true)
+export const scrobble = (id: string, time: number) => call('scrobble', { id, time }, true)
+/** When the server counted a play of this song last. */
+export const lastPlayed = async (id: string) => Date.parse(text((await call<{ song: Raw }>('getSong', { id })).song.played)) || 0
 
 export const coverAddress = (id: string, size: number) => rest('getCoverArt', form({ id, size }))

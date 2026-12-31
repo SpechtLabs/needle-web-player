@@ -1,6 +1,6 @@
 # needle-web-player
 
-A music player for the browser that runs next to [Navidrome](https://www.navidrome.org) in one container. It plays songs and playlists, and it's made for building playlists by typing. It belongs with needle for Mac, iPhone and iPad.
+A music player for the browser that runs next to [Navidrome](https://www.navidrome.org) in one container. It plays songs and playlists, and it's made for building playlists by typing. It belongs with [needle](https://github.com/SpechtLabs/needle) for Mac, iPhone, iPad and Apple TV, and looks and works the same.
 
 ## Next to Navidrome
 
@@ -40,7 +40,7 @@ and `USER_HEADER=Tailscale-User-Login`. Only the proxy may be able to reach the 
 
 ## What it lets through
 
-The server hands out the page and forwards a short list of calls: reading, streaming, covers, and making, changing and deleting playlists. Everything else gets a 403, so no scrobbles, stars, ratings, shares or settings. The list is in `server/proxy.go`.
+The server hands out the page and forwards a short list of calls: reading, streaming, covers, making, changing and deleting playlists, and a song's heart, rating and plays. Everything else gets a 403, so no shares, users or settings. The list is in `server/proxy.go`.
 
 Your password never leaves the browser. The page makes a Subsonic token and salt from it, and the server keeps those in an HttpOnly cookie that scripts can't read. That token works like a password until you change yours. Logs hold the path of a call, never its parameters.
 
@@ -73,7 +73,7 @@ cosign verify ghcr.io/spechtlabs/needle-web-player:latest \
 ## What it's made of
 
 - Go for the server, standard library only. One binary holds the page, so the image has nothing else in it but certificates and weighs under 8 MB.
-- Preact and its signals for the page, at 67 kB packed for everything including the font. A queue that changes in five places at once wants signals; React would've weighed more than the whole page.
+- Preact and its signals for the page, at 75 kB packed for everything including the font; the icon adds 28. A queue that changes in five places at once wants signals; React would've weighed more than the whole page.
 - esbuild for bundling, TypeScript for checking.
 
 The covers, names and tones in `mock/` are invented. Headings use Archivo Narrow (SIL Open Font License) where the system has no condensed font.

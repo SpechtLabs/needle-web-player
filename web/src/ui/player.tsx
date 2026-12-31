@@ -6,9 +6,9 @@ import { count } from '../say.ts'
 import { soundLine, soundSteps } from '../sound.ts'
 import { Icon } from './icons.tsx'
 import { groundOf, isTouch } from './look.ts'
-import { showMenu, songItems } from './menu.tsx'
+import { listsItem, showMenu, songItems } from './menu.tsx'
 import { QueueLists } from './pages.tsx'
-import { Cover, IconButton, Modes, SeekBar, Transport, Volume } from './parts.tsx'
+import { Cover, Heart, IconButton, Modes, SeekBar, Transport, Volume } from './parts.tsx'
 
 /** What the sound is, and on demand every step from the file to the browser. */
 export function SoundLine() {
@@ -44,12 +44,12 @@ export function PlayerPage() {
     <header>
       <IconButton icon="down" label="Close" title="Close (esc)" onClick={closePlayer} />
       {src && s && <button type="button" class="from" onClick={() => M.openSource(src)}><span>{M.queue.value.current?.added ? 'From your queue, then back to' : 'Playing from'}</span><b>{src.title}</b></button>}
-      {s && <IconButton icon="more" label={`More for ${s.title}`} onClick={(e) => showMenu(s.title, songItems([s]).slice(1), e)} />}
+      {s && <IconButton icon="more" label={`More for ${s.title}`} onClick={(e) => showMenu(s.title, songItems([s], true), e)} />}
     </header>
     {s ? <div class="player-body">
       <div class="player-art"><Cover key={a?.cover} id={a?.cover ?? ''} name={a?.name} size={1200} eager /></div>
       <div class="player-side">
-        <div class="player-names"><h1 class={s.title.length > 26 ? 'long' : ''}>{s.title}</h1><p class="by"><button type="button" onClick={() => { const id = artistOf(); if (id) open('artist', id) }}>{s.artist}</button></p>{a && a.name !== s.title && <p class="meta"><button type="button" onClick={() => open('album', a.id)}>{a.name}{a.year ? `, ${a.year}` : ''}</button></p>}</div>
+        <div class="player-title"><div class="player-names"><h1 class={s.title.length > 26 ? 'long' : ''}>{s.title}</h1><p class="by"><button type="button" onClick={() => { const id = artistOf(); if (id) open('artist', id) }}>{s.artist}</button></p>{a && a.name !== s.title && <p class="meta"><button type="button" onClick={() => open('album', a.id)}>{a.name}{a.year ? `, ${a.year}` : ''}</button></p>}</div><Heart key={s.id} id={s.id} /></div>
         <div class="player-foot">
           <SeekBar />
           <div class="player-does"><Modes /><Transport big /><Volume /></div>
@@ -72,6 +72,7 @@ export function Column({ alone, children }: { alone?: boolean; children?: Compon
       <SeekBar />
       <div class="column-does"><Modes /><Transport /><Volume /></div>
       <SoundLine />
+      <div class="column-more"><button type="button" class="chip" aria-haspopup="menu" onClick={(e) => showMenu(s.title, listsItem([s.id]).items!, e)}>Add to playlist</button><Heart key={s.id} id={s.id} /></div>
     </section>
     {children ?? (!alone && <div class="scroll column-queue"><QueueLists small /></div>)}
   </>
@@ -83,7 +84,7 @@ export function Dock() {
   const q = M.queue.value, coming = [...q.added.slice(0, 4), ...q.rest.slice(0, 4)].slice(0, 4).flatMap((e) => { const x = M.library.value.song(e.song); return x ? [{ key: e.key, song: x }] : [] })
   return <section class={`dock ${g.class}`} style={g.style} aria-label="Now playing">
     <button type="button" class="dock-art" aria-label="Open now playing" title="Now playing (P)" onClick={openPlayer}><Cover id={a?.cover ?? ''} name={a?.name} size={480} eager /></button>
-    <div class="dock-main"><div class="names"><span class="title big-title">{s.title}</span><span class="artist">{s.artist}</span></div><SeekBar /><Transport /></div>
+    <div class="dock-main"><div class="names"><span class="title big-title">{s.title}</span><span class="artist">{s.artist}</span></div><SeekBar /><div class="dock-does"><Transport /><Heart key={s.id} id={s.id} /></div></div>
     <div class="dock-next"><a href="#/queue">Up next<span>{q.added.length ? count(q.added.length, 'song') + ' queued' : ''}</span><Icon name="right" /></a>{coming.map((e) => <button key={e.key} type="button" onClick={() => M.jump(e.key)}><Cover id={M.library.value.coverOf(e.song)} /><span class="names"><span class="title"><span>{e.song.title}</span></span><span class="artist">{e.song.artist}</span></span></button>)}</div>
     <IconButton icon="queue" label="Queue" class="dock-queue" onClick={() => open('queue')} />
   </section>

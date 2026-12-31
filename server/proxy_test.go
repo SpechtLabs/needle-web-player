@@ -75,9 +75,9 @@ func post(path, body string) *http.Request {
 func TestRefusesEverythingElse(t *testing.T) {
 	b := setUp(t)
 	for _, name := range []string{
-		"scrobble", "star", "unstar", "setRating", "createShare", "updateShare", "deleteShare", "getShares", "savePlayQueue", "savePlayQueueByIndex",
+		"createShare", "updateShare", "deleteShare", "getShares", "savePlayQueue", "savePlayQueueByIndex",
 		"createUser", "updateUser", "deleteUser", "changePassword", "getUser", "getUsers", "startScan", "jukeboxControl", "createBookmark", "deleteBookmark",
-		"createInternetRadioStation", "reportPlayback", "download", "getLyrics", "tokenInfo",
+		"createInternetRadioStation", "reportPlayback", "download", "getLyrics", "tokenInfo", "getStarred", "star.view",
 		"stream.view", "Stream", "scrobble.view", "", "../api/user", "ping/../scrobble", "ping%2F..%2Fscrobble", "ping/", "createPlaylist;x",
 	} {
 		for _, method := range []string{http.MethodGet, http.MethodPost} {
@@ -147,6 +147,21 @@ func TestPlaylistChangesTravelInTheBody(t *testing.T) {
 	}
 	if len(b.calls) != 0 {
 		t.Error("reached the server")
+	}
+}
+
+func TestMarksAreForSongsOnly(t *testing.T) {
+	b := setUp(t)
+	b.do(signedIn(post("/rest/star", "id=a&id=b&albumId=x&artistId=y")))
+	b.do(signedIn(post("/rest/scrobble", "id=a&time=5&submission=false")))
+	if f := b.calls[0].form; len(f["id"]) != 2 || f.Has("albumId") || f.Has("artistId") {
+		t.Errorf("star sent %v", f)
+	}
+	if f := b.calls[1].form; f.Get("time") != "5" || f.Has("submission") {
+		t.Errorf("scrobble sent %v", f)
+	}
+	if w := b.do(signedIn(httptest.NewRequest(http.MethodGet, "/rest/star?id=a", nil))); w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("GET got %d", w.Code)
 	}
 }
 
