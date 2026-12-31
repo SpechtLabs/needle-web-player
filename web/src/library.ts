@@ -5,7 +5,7 @@ export interface Song {
   track: number; disc: number; year: number; seconds: number
   suffix: string; type: string; kbps: number; hertz: number; bits: number; bytes: number
   /** What the server said when the library was read. Libraries kept from before don't have these. */
-  genres?: string[]; plays?: number; rating?: number
+  genres?: string[]; moods?: string[]; bpm?: number; plays?: number; rating?: number
   /** Ids of everybody on it, if it's more than one. */
   people?: string[]
 }

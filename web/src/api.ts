@@ -65,7 +65,8 @@ const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0
 const names = (v: unknown, key: string) => (Array.isArray(v) ? (v as Raw[]).map((x) => text(x?.[key])).filter(Boolean) : [])
 function more(r: Raw): Partial<Song> {
   const genres = names(r.genres, 'name'), people = names(r.artists, 'id'), g = genres.length ? genres : text(r.genre) ? [text(r.genre)] : []
-  return { ...(g.length ? { genres: g } : {}), ...(people.length > 1 ? { people } : {}), ...(num(r.playCount) ? { plays: num(r.playCount) } : {}), ...(num(r.userRating) ? { rating: num(r.userRating) } : {}) }
+  const moods = Array.isArray(r.moods) ? r.moods.map(text).filter(Boolean) : []
+  return { ...(g.length ? { genres: g } : {}), ...(moods.length ? { moods } : {}), ...(num(r.bpm) ? { bpm: num(r.bpm) } : {}), ...(people.length > 1 ? { people } : {}), ...(num(r.playCount) ? { plays: num(r.playCount) } : {}), ...(num(r.userRating) ? { rating: num(r.userRating) } : {}) }
 }
 const toSong = (r: Raw): Song => ({
   id: text(r.id), title: text(r.title) || 'Untitled', artist: text(r.displayArtist) || text(r.artist) || 'Unknown artist', artistId: text(r.artistId), album: text(r.album), albumId: text(r.albumId),
@@ -125,6 +126,11 @@ export const deletePlaylist = (id: string) => call('deletePlaylist', { id }, tru
 export async function starred(): Promise<Record<string, number>> {
   const r = await call<{ starred2?: { song?: Raw[] } }>('getStarred2')
   return Object.fromEntries((r.starred2?.song ?? []).map((s) => [text(s.id), Date.parse(text(s.starred)) || 0]))
+}
+/** Songs that sound like another one, the closest first. Empty if the server hasn't analysed it. */
+export async function soundsLike(id: string): Promise<string[]> {
+  const r = await call<{ sonicMatch?: { entry?: Raw }[] }>('getSonicSimilarTracks', { id, count: 30 })
+  return (r.sonicMatch ?? []).map((m) => text(m.entry?.id)).filter(Boolean)
 }
 export const star = (on: boolean, ids: readonly string[]) => call(on ? 'star' : 'unstar', { id: ids }, true)
 /** Only those that have one. */

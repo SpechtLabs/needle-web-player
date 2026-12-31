@@ -61,6 +61,22 @@ test('company in playlists counts', () => {
   const [a, b] = [album('Wires'), album('Lemon Arcade')], t = taste({ playlists: [[a.songs[0]!.id, b.songs[0]!.id]], loved: new Set(a.songs.map((s) => s.id)) })
   assert.ok(fit(t, 'Lemon Arcade') > fit(t, 'Winterkleid'))
 })
+test('what sounds like a liked song comes up', () => {
+  const liked = album('Paper Harbour').songs[2]!, far = album('Winterkleid'), h = plays(album('Paper Harbour').songs, 2, 3), e = { history: h, loved: new Set([liked.id]) }
+  const before = taste(e); assert.equal(before.seeds[0], liked.id); assert.equal(before.seeds.length, 2)
+  const sounds = { [liked.id]: far.songs.map((s) => s.id) }, after = taste({ ...e, sounds }), first = after.fit(far.songs[0]!, far)
+  assert.deepEqual(first.reason, { kind: 'sound', name: liked.title }); assert.ok(first.score > before.fit(far.songs[0]!, far).score + 0.2)
+  assert.ok(first.score > after.fit(far.songs.at(-1)!, far).score, 'the closest first')
+  const never = taste({ ...e, sounds, rating: (s) => (s.albumId === far.id ? 1 : 0) }).picks()
+  assert.ok(!never.songs.some((x) => lib.song(x.id)!.albumId === far.id))
+})
+test('mood and tempo count where they are known', () => {
+  const near = album('Wires'), like = album('Paper Harbour'), tag = (s: Song): Song => s.albumId === like.id ? { ...s, moods: ['relaxed'], bpm: 72 } : s.albumId === near.id ? { ...s, ...(s === near.songs[0] ? { moods: ['Relaxed'], bpm: 146 } : { moods: ['aggressive'], bpm: 110 }) } : s
+  const tagged = new Library(lib.songs.map(tag), lib.albums as never), h = plays(like.songs, 2, 3), t = taste({ library: tagged, history: h }), a = tagged.albums.find((x) => x.id === near.id)!
+  assert.ok(t.fit(a.songs[0]!, a).score > t.fit(a.songs[1]!, a).score + 0.1)
+  const other = album('Winterkleid')
+  assert.equal(t.fit(other.songs[0]!, other).score, taste({ history: h }).fit(other.songs[0]!, other).score)
+})
 test('without anything known there is still a mix', () => { const t = taste(), p = t.picks(); assert.ok(!t.isInformed); assert.equal(p.songs.length, 25); assert.equal(p.albums.length, 12) })
 test('own plays are not counted again from the server', () => {
   const s = lib.songs[0]!, one = new Library([{ ...s, plays: 1 }, lib.songs.find((x) => x.artist !== s.artist)!], lib.albums as never), h = addPlay(noHistory, { song: s.id, album: s.albumId, at: now - 300 * days, whole: true })

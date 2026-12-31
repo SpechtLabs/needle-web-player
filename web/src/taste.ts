@@ -5,7 +5,7 @@ import type { Album, Library, Song } from './library.ts'
 import type { History } from './marks.ts'
 
 /** Why something was picked, for a line under it. */
-export type Reason = { kind: 'artist' | 'company' | 'again' | 'fresh' | 'detour' } | { kind: 'genre'; name: string }
+export type Reason = { kind: 'artist' | 'company' | 'again' | 'fresh' | 'detour' } | { kind: 'genre' | 'sound'; name: string }
 export interface Pick { id: string; reason: Reason }
 export interface Picks { songs: Pick[]; albums: Pick[] }
 export interface Evidence {
@@ -13,6 +13,8 @@ export interface Evidence {
   rating: (s: Song) => number
   /** Stars somebody gave an artist. */
   artist?: (id: string) => number
+  /** For some of `seeds`, the songs that sound like it, the closest first. */
+  sounds?: Readonly<Record<string, readonly string[]>>
   /** When the library was read, and with it the server's numbers of plays. */
   read: number
 }
@@ -27,6 +29,17 @@ const less = 0.35
 
 const who = (s: Song, a: Album | undefined) => (s.people?.length ? s.people : [s.artistId || s.artist || a?.artistId || a?.artist || ''])
 const decadeOf = (s: Song, a: Album | undefined) => Math.floor((s.year || a?.year || 0) / 10)
+/** In steps of ten. 70 and 140 are often the same song counted differently, so everything is brought between 80 and 160. */
+function tempoOf(s: Song): number | undefined {
+  let b = s.bpm ?? 0
+  if (b < 30 || b > 300) return undefined
+  while (b < 80) b *= 2
+  while (b >= 160) b /= 2
+  return Math.floor(b / 10)
+}
+const moodsOf = (s: Song) => [...new Set((s.moods ?? []).map((m) => m.toLowerCase()))]
+/** How many songs a server is asked about. */
+const seedCount = 12
 const add = <K>(m: Map<K, number>, k: K, n: number) => m.set(k, (m.get(k) ?? 0) + n)
 
 /** Brings weights to at most 1, so that artists, genres and decades can be added up. A sum is divided by the root of how many songs there are:
@@ -56,6 +69,12 @@ export class Taste {
   private decades = new Map<number, number>()
   private company: Map<string, number>
   private last = new Map<string, number>()
+  private moods = new Map<string, number>()
+  private tempos = new Map<number, number>()
+  /** How much a song sounds like one that's liked, from 0 to 1, and which one that is. */
+  private sounds = new Map<string, { much: number; like: string }>()
+  /** The songs liked most, to ask a server what sounds like them. At most two by an artist. */
+  readonly seeds: string[] = []
 
   constructor(e: Evidence) {
     this.e = e
@@ -73,18 +92,39 @@ export class Taste {
     for (const l of e.playlists) for (const id of l) add(weight, id, 0.7)
     for (const id of e.loved) add(weight, id, 2.5)
 
-    const often = { artist: new Map<string, number>(), genre: new Map<string, number>(), decade: new Map<number, number>() }
+    const often = { artist: new Map<string, number>(), genre: new Map<string, number>(), decade: new Map<number, number>(), mood: new Map<string, number>(), tempo: new Map<number, number>() }
+    const dear: { id: string; who: string; w: number }[] = []
     for (const a of lib.albums) for (const s of a.songs) {
       let w = weight.get(s.id) ?? 0
       // Plays from other apps are only a number without a date, so they count less, and less the more there are. Our own are in that number as well.
       const n = (s.plays ?? 0) - (own.get(s.id) ?? 0), r = e.rating(s), genres = s.genres ?? [], d = decadeOf(s, a)
       if (n > 0) w += 0.35 * Math.log2(1 + n)
       w += r === 5 ? 1.5 : r === 4 ? 0.8 : r === 2 ? -0.8 : r === 1 ? -1.5 : 0
+      if (w > 0 && r !== 1) dear.push({ id: s.id, who: who(s, a)[0]!, w })
+      const moods = moodsOf(s), t = tempoOf(s)
+      for (const x of moods) { add(often.mood, x, 1); if (w) add(this.moods, x, w / moods.length) }
+      if (t) { add(often.tempo, t, 1); if (w) add(this.tempos, t, w) }
       for (const x of who(s, a)) { add(often.artist, x, 1); if (w) add(this.artists, x, w) }
       for (const x of genres) { add(often.genre, x, 1); if (w) add(this.genres, x, w / genres.length) }
       if (d) { add(often.decade, d, 1); if (w) add(this.decades, d, w) }
     }
     level(this.artists, (k) => often.artist.get(k) ?? 1); level(this.genres, (k) => often.genre.get(k) ?? 1); level(this.decades, (k) => often.decade.get(k) ?? 1)
+    level(this.moods, (k) => often.mood.get(k) ?? 1)
+    // 118 and 122 are the same to anybody listening, so what's next to it counts half.
+    const around = (m: Map<number, number>, t: number) => (m.get(t) ?? 0) + 0.5 * ((m.get(t - 1) ?? 0) + (m.get(t + 1) ?? 0))
+    this.tempos = level(new Map([...often.tempo.keys()].map((t) => [t, around(this.tempos, t)])), (t) => around(often.tempo, t))
+
+    const by = new Map<string, number>()
+    for (const x of dear.sort((x, y) => y.w - x.w || (x.id < y.id ? 1 : -1))) {
+      if (this.seeds.length >= seedCount) break
+      if ((by.get(x.who) ?? 0) >= 2 || e.artist?.(x.who) === 1) continue
+      add(by, x.who, 1); this.seeds.push(x.id)
+    }
+    // The first in a list counts fully, the last one half. Only the order is used: how servers count closeness differs.
+    for (const id of this.seeds) {
+      const like = e.sounds?.[id], title = lib.song(id)?.title
+      if (like && title) like.forEach((x, i) => { const much = 1 - (0.5 * i) / like.length; if (x !== id && much > (this.sounds.get(x)?.much ?? 0)) this.sounds.set(x, { much, like: title }) })
+    }
     // Somebody said so themselves. That weighs more than what they happened to play.
     for (const a of often.artist.keys()) {
       const by = { 5: 0.6, 4: 0.3, 2: -0.3 }[e.artist?.(a) ?? 0]
@@ -110,9 +150,15 @@ export class Taste {
     for (const x of who(s, a)) { artist = Math.max(artist, this.artists.get(x) ?? 0); beside = Math.max(beside, this.company.get(x) ?? 0) }
     for (const x of s.genres ?? []) { const w = this.genres.get(x) ?? 0; if (w > genre) { genre = w; name = x } }
     if (genre === -Infinity) genre = 0
-    const parts: [number, Reason][] = [[0.42 * artist, { kind: 'artist' }], [0.33 * genre, { kind: 'genre', name }], [0.15 * beside, { kind: 'company' }]]
+    const heard = this.sounds.get(s.id)
+    const parts: [number, Reason][] = [[0.42 * artist, { kind: 'artist' }], [0.33 * genre, { kind: 'genre', name }], [0.15 * beside, { kind: 'company' }], [0.25 * (heard?.much ?? 0), { kind: 'sound', name: heard?.like ?? '' }]]
     const best = parts.reduce((x, y) => (y[0] > x[0] ? y : x))
-    return { score: parts[0]![0] + parts[1]![0] + parts[2]![0] + 0.1 * (this.decades.get(decadeOf(s, a)) ?? 0), reason: best[0] > 0 ? best[1] : { kind: 'detour' } }
+    // Mood and tempo take their share from the rest. A song without those tags is judged by the rest alone, and has no disadvantage.
+    let rest = parts[0]![0] + parts[1]![0] + parts[2]![0] + 0.1 * (this.decades.get(decadeOf(s, a)) ?? 0), feel = 0
+    const moods = moodsOf(s), t = tempoOf(s)
+    if (moods.length) { feel += (0.12 * moods.reduce((n, x) => n + (this.moods.get(x) ?? 0), 0)) / moods.length; rest *= 0.88 }
+    if (t) { feel += 0.06 * (this.tempos.get(t) ?? 0); rest *= 0.94 }
+    return { score: rest + feel + parts[3]![0], reason: best[0] > 0 ? best[1] : { kind: 'detour' } }
   }
 
   /** 0 for never, less than 1 for less. The song and everybody who plays on it count. */
@@ -160,9 +206,10 @@ export class Taste {
       add(byArtist, x.who, 1); add(byAlbum, x.song.albumId, 1); taken.add(x.song.id)
       picked.push({ pick: { id: x.song.id, reason: this.isInformed ? x.reason : { kind: 'detour' } }, who: x.who })
     }
-    // A few from elsewhere: never heard, by artists that don't score. Otherwise taste only ever confirms itself.
+    // A few from elsewhere: never heard, by artists that don't score. Otherwise taste only ever confirms itself. One that sounds like
+    // something liked is a better guess than any other.
     const usual = new Set(picked.map((p) => p.who)), others = new Set<string>()
-    if (detours) for (const { x } of pool.filter((x) => !this.last.has(x.song.id) && !taken.has(x.song.id) && x.fits > -0.2 && x.open === 1).map((x) => ({ x, luck: chance(x.song.id, day + 7) })).sort((a, b) => b.luck - a.luck)) {
+    if (detours) for (const { x } of pool.filter((x) => !this.last.has(x.song.id) && !taken.has(x.song.id) && x.fits > -0.2 && x.open === 1).map((x) => ({ x, luck: chance(x.song.id, day + 7) + 0.5 * (this.sounds.get(x.song.id)?.much ?? 0) })).sort((a, b) => b.luck - a.luck)) {
       if (others.size >= detours) break
       if (usual.has(x.who) || others.has(x.who)) continue
       others.add(x.who)

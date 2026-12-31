@@ -295,6 +295,13 @@ check('nothing for axe to find', async () => {
 })
 const problems: string[] = []
 
+check('songs that sound alike are asked for once a day', async () => {
+  const asked = () => d.mock.calls.filter((c) => c === 'getSonicSimilarTracks').length, before = asked(), p = await open('laptop', '/')
+  await until('asked', () => asked() > before); await p.waitForTimeout(700)
+  const n = asked(); assert.ok(n - before <= 12, `${n - before} questions`)
+  await p.reload(); await p.locator('.small-song').first().waitFor(); await p.waitForTimeout(700)
+  assert.equal(asked(), n); await p.context().close()
+})
 check('only calls that are allowed went out', async () => { assert.deepEqual(d.mock.calls.filter((c) => c.startsWith('UNEXPECTED')), []) })
 
 check('fifty thousand songs', async () => {

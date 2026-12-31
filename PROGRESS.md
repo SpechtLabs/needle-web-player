@@ -5,7 +5,7 @@ State of 31 December 2026.
 ## Works
 
 - Home, search, playlists, favorites, albums, artists, songs, queue, now playing and settings, in three layouts, light and dark.
-- Home as in the native needle: the last playlist, songs picked for today, what was played lately, Favorites, albums that were hardly played, and what's new. The picks are a port of `Taste.swift`; its hash for the daily luck is another one, so the choice differs from the native apps'.
+- Home as in the native needle: the last playlist, songs picked for today, what was played lately, Favorites, albums that were hardly played, and what's new. The picks are a port of `Taste.swift`; its hash for the daily luck is another one, so the choice differs from the native apps'. If Navidrome has a plugin that analyses the music, songs that sound like the ones somebody likes most go first; moods and tempo count if the files are tagged. Checked against the mock only.
 - Hearts, ratings and plays go to the server. They wait in the browser while it's gone. A play counts after half a song or four minutes, with the time it began.
 - Covers that aren't square show their middle.
 - The page asks every 30 seconds, and on coming back to it, whether something changed elsewhere.

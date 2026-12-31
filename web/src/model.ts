@@ -292,11 +292,30 @@ export function pick() {
   const made = [new Date().toDateString(), user.value, lib.songs.length, newest(lib.albums)[0]?.created, Math.min(5, Math.floor(h.plays.length / 10)), Math.min(3, loved.length), Math.min(5, Math.floor(l.reduce((n, x) => n + x.songs.length, 0) / 20)), steering.value].join()
   if (made === pickedFor) return
   pickedFor = made
-  const taste = (now: number) => new Taste({ library: lib, history: h, playlists: l.map((x) => x.songs), loved: new Set(loved), now, rating: (s) => rating(s.id), artist: artistRating, read: readAt })
+  const taste = (now: number) => new Taste({ library: lib, history: h, playlists: l.map((x) => x.songs), loved: new Set(loved), now, rating: (s) => rating(s.id), artist: artistRating, read: readAt, sounds: sounds.like })
   // As things stood when the day began, so that steering one song doesn't turn the others over. On the first day that's nothing yet.
-  const morning = taste(new Date().setHours(0, 0, 0, 0)), p = (morning.isInformed ? morning : taste(Date.now())).picks()
-  picks.value = p
-  void write('picks', { made, picks: p })
+  const best = () => { const morning = taste(new Date().setHours(0, 0, 0, 0)); return morning.isInformed ? morning : taste(Date.now()) }
+  const first = best(), show = (p: Picks) => { picks.value = p; void write('picks', { made, picks: p }) }
+  const day = new Date().toDateString(), missing = first.seeds.filter((id) => sounds.day !== day || !sounds.like[id])
+  if (!missing.length) return show(first.picks())
+  // The server may take a moment to answer. Until then there's what was picked before, or on the first visit a mix without it.
+  if (!picks.value.songs.length) picks.value = first.picks()
+  void askWhatSoundsAlike(missing, day).then(() => { if (pickedFor === made) show(best().picks()) })
+}
+
+/** What the server said sounds like the songs somebody likes most, and the day it was asked. */
+let sounds: { day: string; like: Record<string, string[]> } = { day: '', like: {} }
+async function askWhatSoundsAlike(missing: readonly string[], day: string) {
+  const who = user.value, like = sounds.day === day ? { ...sounds.like } : {}
+  try { for (const id of missing) like[id] = await api.soundsLike(id) } catch (e) {
+    // The server is away: ask again another time.
+    if (e instanceof api.ApiError && e.kind === 'offline') return
+    // Without a plugin that analyses the music, the first question is the last one for today. Yesterday's answers do.
+    for (const id of missing) like[id] ??= sounds.like[id] ?? []
+  }
+  if (user.value !== who) return
+  sounds = { day, like }
+  await write('sounds', sounds)
 }
 
 /** Playlists and albums that were put on, as long as they exist. */
@@ -458,10 +477,11 @@ export async function enter(name: string) {
   const kept = await read<Kept>('library')
   if (kept?.user === name) {
     allLists.value = (await read<List[]>('playlists')) ?? []
-    const [h, r, d, p] = await Promise.all([read<K.Hearts>('hearts'), read<Ratings>('ratings'), read<K.History>('history'), read<{ made: string; picks: Picks }>('picks')])
+    const [h, r, d, p, s] = await Promise.all([read<K.Hearts>('hearts'), read<Ratings>('ratings'), read<K.History>('history'), read<{ made: string; picks: Picks }>('picks'), read<typeof sounds>('sounds')])
     if (h) hearts.value = h
     if (r) ratings.value = r
     if (d) history.value = d
+    if (s) sounds = s
     if (p) { pickedFor = p.made; picks.value = p.picks }
     readAt = kept.at ?? 0
     library.value = new Library(kept.songs, kept.albums)

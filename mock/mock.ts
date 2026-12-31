@@ -59,6 +59,13 @@ export async function startMock({ port = 4599, extra = 0, playlists = true, head
       case 'getScanStatus': return send({ scanStatus: { scanning: false, count: songs.length, lastScan: '2026-12-20T00:00:00Z' } })
       case 'search3': return send({ searchResult3: { song: songs.slice(n('songOffset', 0), n('songOffset', 0) + n('songCount', 20)).map(marked) } })
       case 'getAlbumList2': return send({ albumList2: { album: albums.slice(n('offset', 0), n('offset', 0) + n('size', 10)).map(({ song: _, ...a }) => a) } })
+      // Pretends that songs of about the same length sound alike.
+      case 'getSonicSimilarTracks': {
+        const s = byId.get(id)
+        if (!s) return fail(70, 'not found')
+        const far = (x: Song) => Math.abs(x.duration - s.duration)
+        return send({ sonicMatch: songs.filter((x) => x.albumId !== s.albumId).sort((a, b) => far(a) - far(b)).slice(0, n('count', 10)).map((x) => ({ entry: marked(x), similarity: 1 / (1 + far(x)) })) })
+      }
       case 'getPlaylists': return send({ playlists: { playlist: lists.map(shown) } })
       case 'getPlaylist': return pl ? send({ playlist: { ...shown(pl), entry: pl.songs } }) : fail(70, 'Playlist not found')
       case 'createPlaylist': {

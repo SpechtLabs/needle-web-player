@@ -82,6 +82,7 @@ export function Home() {
 function said(r: Reason, knows: boolean): string | undefined {
   switch (r.kind) {
     case 'genre': return `You like ${r.name}`
+    case 'sound': return `Sounds like “${r.name}”`
     case 'company': return 'Goes with your playlists'
     case 'again': return 'One you know'
     case 'fresh': return 'New here'

@@ -43,6 +43,8 @@ var allowed = map[string]endpoint{
 	"getPlaylists":  {reads, nil},
 	"getPlaylist":   {reads, []string{"id"}},
 	"getStarred2":   {reads, nil},
+	// Navidrome only answers this with a plugin that analyses the music.
+	"getSonicSimilarTracks": {reads, []string{"id", "count"}},
 
 	"stream":      {media, []string{"id", "format", "maxBitRate", "timeOffset"}},
 	"getCoverArt": {media, []string{"id", "size"}},
