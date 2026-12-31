@@ -21,7 +21,8 @@ export function typeOf(s: Song): string {
     default: return ''
   }
 }
-const isAppleLossless = (s: Song) => ['m4a', 'mp4', 'm4b'].includes(s.suffix) && (s.bits > 0 || s.kbps > 512)
+/** AAC stays well under 400 kbit/s. Servers may name a bit depth for it as well, so that says nothing. */
+const isAppleLossless = (s: Song) => ['m4a', 'mp4', 'm4b'].includes(s.suffix) && s.kbps > 400
 
 export function choose(s: Song, quality: Quality, can: CanPlay, refused = false): Stream {
   const type = typeOf(s), plays = !refused && type !== '' && can(type), kbps = quality === 'opus96' ? 96 : 192
