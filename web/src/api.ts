@@ -129,6 +129,26 @@ export const updatePlaylist = (id: string, change: { name?: string; comment?: st
   call('updatePlaylist', { playlistId: id, ...(change.name === undefined ? {} : { name: change.name }), ...(change.comment === undefined ? {} : { comment: change.comment }), songIdToAdd: change.add ?? [], songIndexToRemove: change.remove ?? [] }, true)
 export const deletePlaylist = (id: string) => call('deletePlaylist', { id }, true)
 
+// MARK: sharing
+
+export interface Person { user: string; name: string }
+export type Role = 'listen' | 'add'
+export interface Shares {
+  canShare: boolean; people: Person[]
+  mine: { playlist: string; with: (Person & { role: Role; added: number })[]; by: { song: string; by: string }[] }[]
+  /** `by` has a user for each song, and an empty one is the owner. `fresh` are places. */
+  theirs: { playlist: string; owner: Person; role: Role; name: string; comment: string; changed: string; songs: string[]; by: string[]; fresh: number[] }[]
+}
+export const noShares: Shares = { canShare: false, people: [], mine: [], theirs: [] }
+export type ShareWish = { playlist: string } & ({ do: 'share'; with: string; role: Role } | { do: 'stop'; with: string } | { do: 'leave' | 'seen' } | { do: 'add'; songs: readonly string[] } | { do: 'remove'; songs: readonly string[]; index: number })
+/** Asks the page's own server, which answers with everything as it is then. One that can't share says so with "gone". */
+export async function shares(wish?: ShareWish): Promise<Shares> {
+  let r: Response
+  try { r = await fetch('shares', wish ? { method: 'POST', headers: { 'X-Needle': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(wish) } : {}) } catch { throw new ApiError('offline', "The server can't be reached.") }
+  if (r.ok && r.headers.get('Content-Type')?.includes('json')) return r.json()
+  throw new ApiError(r.ok || r.status === 404 ? 'gone' : r.status === 401 ? 'signedOut' : r.status >= 500 ? 'offline' : 'refused', "The server didn't do it.")
+}
+
 // MARK: hearts, ratings, plays
 
 export async function starred(): Promise<Record<string, number>> {

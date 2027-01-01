@@ -19,6 +19,7 @@ import { Note, SongList, type Row } from './list.tsx'
 import { groundOf, isMac, isTouch, keyName, shape } from './look.ts'
 import { listsItem, showMenu, songItems, steerItems, type Item } from './menu.tsx'
 import { Button, Cover, coversOf, IconButton, Mosaic, PlayButtons } from './parts.tsx'
+import { Face, NewSongs, openLeave, openShare, sharedLine } from './share.tsx'
 import { beginList, forNew, found, isSearching, isTyping, searchText, wantLine } from './typing.ts'
 
 // MARK: frames
@@ -38,7 +39,7 @@ export function Head({ title, meta, children }: { title: string; meta?: Componen
   return <header class="head">{BackButton()}<div class="head-names"><h1>{title}</h1>{meta && <p class="meta">{meta}</p>}</div>{children && <div class="head-does">{children}</div>}</header>
 }
 /** The head of a playlist or an album takes the colour of the sleeve's edge. */
-export function SleeveHead({ title, by, meta, cover, art, children, more, rename, onRename, class: c = '' }: { onRename?: () => void; class?: string; title: string; by?: ComponentChildren; meta: string; cover: string; art: ComponentChildren; children: ComponentChildren; more?: (e: MouseEvent) => void; rename?: { done: (name: string | null) => void } | null }) {
+export function SleeveHead({ title, by, meta, cover, art, children, more, share, shared, rename, onRename, class: c = '' }: { share?: ComponentChildren; /** Whose it is, or who else has it. */ shared?: string; onRename?: () => void; class?: string; title: string; by?: ComponentChildren; meta: string; cover: string; art: ComponentChildren; children: ComponentChildren; more?: (e: MouseEvent) => void; rename?: { done: (name: string | null) => void } | null }) {
   const g = groundOf(cover)
   return <header class={`sleeve-head ${g.class} ${c}`} style={g.style}>
     {BackButton()}
@@ -47,8 +48,8 @@ export function SleeveHead({ title, by, meta, cover, art, children, more, rename
       {rename ? <input class="rename" value={title} aria-label="Name of the playlist" ref={(i) => { if (i && document.activeElement !== i) { i.focus(); i.select() } }} onBlur={(e) => rename.done(e.currentTarget.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') rename.done(null) }} />
         : <h1 class={title.length > 28 ? 'long' : ''} onClick={onRename}>{title}</h1>}
       {by && <p class="by">{by}</p>}
-      <p class="meta">{meta}</p>
-      <div class="sleeve-does">{children}{more && <IconButton icon="more" label={`More for ${title}`} class="round" onClick={more} />}</div>
+      <p class="meta">{meta}</p>{shared && <p class="meta shared">{shared}</p>}
+      <div class="sleeve-does">{children}{share}{more && <IconButton icon="more" label={`More for ${title}`} class="round" onClick={more} />}</div>
     </div>
   </header>
 }
@@ -127,21 +128,22 @@ const SmallSong = ({ song: s, note, play }: { song: Song; note?: string; play?: 
 
 export function Playlists() {
   const lists = M.lists.value, phone = shape.value === 'phone', loved = M.lovedSongs.value
-  const played = M.recentSources.value.flatMap((s) => (s.kind === 'playlist' ? M.list(s.id) ?? [] : [])), last = played.slice(0, 4), more = sortedLists(lists.filter((l) => !last.includes(l)), played), row = useRef<HTMLDivElement>(null)
+  const played = M.recentSources.value.flatMap((s) => (s.kind === 'playlist' ? M.list(s.id) ?? [] : [])), given = M.theirs.value, all = lists.length + given.length, last = played.slice(0, 4), more = sortedLists(lists.filter((l) => !last.includes(l)), played), row = useRef<HTMLDivElement>(null)
   // What's put on goes to the front, so that's where to look.
   useEffect(() => { row.current?.scrollTo({ left: 0, behavior: 'smooth' }) }, [last[0]?.id])
-  return <Scroll class="pad"><Head title="Playlists" meta={phone ? undefined : count(lists.length, 'playlist')}>{phone ? <><IconButton icon="plus" label="New playlist" onClick={(e) => (canCompose.value ? showMenu('New playlist', [{ label: 'New playlist', act: () => beginList() }, { label: 'Describe a playlist', act: () => openDescribe() }], e) : beginList())} />{settingsButton()}</> : <>{canCompose.value && <Button icon="write" onClick={() => openDescribe()}>Describe a playlist</Button>}<Button icon="plus" onClick={() => beginList()}>New playlist</Button></>}</Head>
+  return <Scroll class="pad"><Head title="Playlists" meta={phone ? undefined : count(all, 'playlist')}>{phone ? <><IconButton icon="plus" label="New playlist" onClick={(e) => (canCompose.value ? showMenu('New playlist', [{ label: 'New playlist', act: () => beginList() }, { label: 'Describe a playlist', act: () => openDescribe() }], e) : beginList())} />{settingsButton()}</> : <>{canCompose.value && <Button icon="write" onClick={() => openDescribe()}>Describe a playlist</Button>}<Button icon="plus" onClick={() => beginList()}>New playlist</Button></>}</Head>
     <Unsaved saves />
     {last.length > 0 && <section class="shelf lately"><header><h2>Played lately</h2></header><div class="played" ref={row}>{last.map((l) => <PlayedRow key={l.id} list={l} />)}</div></section>}
     <div class="loved-card">{loved.length ? <Hero label={<><Icon name="loved" />Every song with a heart</>} title="Favorites" songs={ids(loved)} source={M.favorites} />
       : <a class="no-loved" href={href('favorites')}><Icon name="heart" /><span><b>Favorites</b>Songs you give a heart are in here.</span></a>}</div>
+    {given.length > 0 && <section class="shelf"><header><h2>Shared with you</h2></header><div class="played given">{given.map((l) => <PlayedRow key={l.id} list={l} given />)}</div></section>}
     {lists.length ? more.length > 0 && <section class="shelf"><header><h2>{last.length ? 'More playlists' : 'Your playlists'}</h2>{more.length > 1 && <Sort value={listSort.value} options={[['name', 'Name'], ['played', 'Last played'], ['changed', 'Last changed']]} onPick={(v) => { listSort.value = v; remember('listSort', v) }} />}</header>
-      <div class="tiles">{more.map((l) => <ListTile key={l.id} list={l} />)}</div></section> : <Note>No playlists yet. Name one, then type the songs you want in it.</Note>}</Scroll>
+      <div class="tiles">{more.map((l) => <ListTile key={l.id} list={l} />)}</div></section> : <Note>{given.length ? 'None of your own yet.' : 'No playlists yet.'} Name one, then type the songs you want in it.</Note>}</Scroll>
 }
 /** Opens the playlist. The button at its end plays it. */
-function PlayedRow({ list: l }: { list: M.List }) {
+function PlayedRow({ list: l, given }: { list: M.List; given?: boolean }) {
   const on = M.isOn('playlist', l.id), plays = on && M.player.playing.value
-  return <div class={on ? 'played-row now' : 'played-row'} onContextMenu={(e) => showMenu(l.name, listItems(l), e)}><a href={href('playlist', l.id)}><Mosaic songs={l.songs} name={l.name} size={160} /><span class="names"><span class="title">{on && <Bars still={!plays} />}<span>{l.name}</span></span><span class="artist">{sum(M.songsOf(l))}</span></span></a>
+  return <div class={on ? 'played-row now' : 'played-row'} onContextMenu={(e) => showMenu(l.name, listItems(l), e)}><a href={href('playlist', l.id)}>{l.from ? <span class="with-face"><Mosaic songs={l.songs} name={l.name} size={160} /><Face of={l.from.owner} small /></span> : <Mosaic songs={l.songs} name={l.name} size={160} />}<span class="names"><span class="title">{on && <Bars still={!plays} />}<span>{l.name}</span></span><span class="artist">{given && l.from ? <>From {l.from.owner.name}{l.from.fresh.length ? <> · <NewSongs n={l.from.fresh.length} /></> : l.from.role === 'listen' ? ' · listen only' : ''}</> : sum(M.songsOf(l))}</span></span></a>
     <button type="button" class="disc" disabled={!l.songs.length} aria-label={`${plays ? 'Pause' : 'Play'} ${l.name}`} onClick={() => (on ? M.toggle() : M.put(M.listSource(l), l.songs))}><Icon name={plays ? 'pause' : 'play'} /></button></div>
 }
 type ListSort = 'name' | 'played' | 'changed'
@@ -170,8 +172,10 @@ export function listItems(l: M.List): Item[] {
   const s = M.listSource(l), none = !l.songs.length
   return [
     { label: 'Play', off: none, act: () => M.put(s, l.songs) }, { label: 'Shuffle', off: none, act: () => M.shuffle(s, l.songs) }, { label: 'Play next', off: none, act: () => M.playNext(l.songs) }, { label: 'Add to queue', off: none, act: () => M.addToQueue(l.songs) },
+    ...(M.canShare(l) ? [{ label: M.sharedWith(l.id).length ? 'Sharing' : 'Share', line: true, act: () => openShare(l.id) }] : []),
     { label: 'Duplicate', line: true, act: () => open('playlist', M.makeList(`${l.name} copy`, l.songs)) },
     ...(canCompose.value && !none ? [{ label: 'Describe one like this', act: () => openDescribe(`Like ${l.name}, but `) }, ...(l.readOnly ? [] : [{ label: 'Change in words', act: () => changeInWords(l) }])] : []),
+    ...(l.from ? [{ label: 'Remove from my playlists', line: true, act: () => openLeave(l.id) }] : []),
     ...(l.readOnly ? [] : [{ label: 'Rename', act: () => { open('playlist', l.id); renaming.value = l.id } }, { label: 'Delete', line: true, act: () => M.deleteList(l.id) }]),
   ]
 }
@@ -189,25 +193,32 @@ export function PlaylistPage({ id }: { id: string }) {
   }, [id, n])
   const split = hitsBelow()
   useLayoutEffect(() => { const s = page.current?.querySelector('.scroll'); if (s && split) s.scrollTop = s.scrollHeight }, [split])
-  if (!l) return M.state.value === 'ready' ? <Scroll class="pad"><Head title="This playlist is gone" meta="It was deleted, here or on another device." /></Scroll> : null
+  // What's new stays marked as long as this page is open, though the server has been told that it was seen.
+  const news = useRef({ id: '', places: new Set<string>() }), fresh = l?.from?.fresh
+  if (news.current.id !== id) news.current = { id, places: new Set() }
+  for (const i of fresh ?? []) news.current.places.add(`${i} ${l!.songs[i]}`)
+  useEffect(() => { if (fresh?.length) void M.seen(id) }, [id, fresh])
+  if (!l) return M.state.value === 'ready' ? <Scroll class="pad"><Head title="This playlist is gone" meta="It was deleted, or isn't shared with you any longer." /></Scroll> : null
   const source = M.listSource(l), covers = coversOf(l.songs, 4), place = (p: ReadonlySet<number>) => new Set([...p].map((i) => rows[i]!.key))
   // The place it was put on from, unless the playlist was changed since.
   const c = M.isOn('playlist', id) ? M.queue.value.current! : null, now = !c || c.added ? -1 : l.songs[c.order] === c.song ? c.order : l.songs.indexOf(c.song)
-  const to = (i: number) => rows[i]?.key ?? l.songs.length, can = !l.readOnly
+  const to = (i: number) => rows[i]?.key ?? l.songs.length, can = !l.readOnly, adds = M.canAdd(l), by = M.addedBy(l), line = sharedLine(l)
   return <div class="writing" ref={page}>
     <Scroll>
-      <SleeveHead title={l.name} by={sentence(l.comment)} meta={sum(M.songsOf(l)) + (l.readOnly ? " · Can't be changed here" : '')} cover={covers[0] ?? ''} art={<Mosaic songs={l.songs} name={l.name} />} more={(e) => showMenu(l.name, listItems(l), e)}
+      <SleeveHead title={l.name} by={sentence(l.comment)} shared={line} meta={sum(M.songsOf(l)) + (l.readOnly && !l.from ? " · Can't be changed here" : '')} cover={covers[0] ?? ''} art={<Mosaic songs={l.songs} name={l.name} />} more={(e) => showMenu(l.name, listItems(l), e)} share={(l.from || M.canShare(l)) && <IconButton icon="people" label={l.from ? `Shared by ${l.from.owner.name}` : M.sharedWith(l.id).length ? 'Sharing' : 'Share'} class="round" onClick={() => openShare(l.id)} />}
         rename={renaming.value === id ? { done: (name) => { renaming.value = ''; if (name) M.renameList(id, name) } } : null}>
         <PlayButtons empty={!rows.length} play={() => M.put(source, l.songs)} mix={() => M.shuffle(source, l.songs)} />
       </SleeveHead>
       <div class="body">
         {!rows.length && <Note>Empty. Songs you add stand here, in the order you add them.</Note>}
         <SongList rows={rows} label={`Songs in ${l.name}`} numbers="place" albums onOpen={(i) => M.put(source, l.songs, rows[i]!.key)} nowKey={now}
+          {...(by ? { by: (r: Row) => by[r.key], isNew: (r: Row) => news.current.places.has(`${r.key} ${r.song.id}`) } : {})}
+          {...(l.from?.by.some((_, i) => M.isMineIn(l, i)) ? { remove: (p: ReadonlySet<number>) => M.removeFromList(id, place(p)) } : {})}
           {...(can ? { remove: (p: ReadonlySet<number>) => M.removeFromList(id, place(p)), move: (p: ReadonlySet<number>, i: number) => M.moveInList(id, place(p), to(i)) } : {})}
-          zone={{ id: `list ${id}`, takes: () => can, drop: (d, i) => (d.from === `list ${id}` ? M.moveInList(id, new Set(d.keys), to(i)) : M.addToList(id, d.songs, to(i))) }} />
+          zone={{ id: `list ${id}`, takes: (d) => can || (adds && d.from !== `list ${id}`), drop: (d, i) => (d.from === `list ${id}` ? M.moveInList(id, new Set(d.keys), to(i)) : M.addToList(id, d.songs, to(i))) }} />
       </div>
-      {can && <Line prompt="Add a song" more={canCompose.value && rows.length ? { icon: 'write', label: 'Change in words', act: () => changeInWords(l) } : undefined} />}
-      {can && !isTouch.value && !split && <p class="hint">{isTyping.value ? <>Return adds the song and you keep typing. {keyName.mod}Return plays it next, {keyName.shift}Return queues it.</> : <>Press / to type here.</>}</p>}
+      {adds && <Line prompt={l.from ? `Add a song, and ${l.from.owner.name} gets it too` : 'Add a song'} more={can && canCompose.value && rows.length ? { icon: 'write', label: 'Change in words', act: () => changeInWords(l) } : undefined} />}
+      {adds && !isTouch.value && !split && <p class="hint">{isTyping.value ? <>Return adds the song and you keep typing. {keyName.mod}Return plays it next, {keyName.shift}Return queues it.</> : <>Press / to type here.</>}</p>}
     </Scroll>
     {split && <Scroll class="below" id="hits"><Results /></Scroll>}
   </div>

@@ -9,6 +9,7 @@ const shapes = {
   songs: <g {...line}><ellipse cx="8" cy="17.5" rx="3" ry="2.4" /><path d="M11 17.5V5l7-1.6v3.8L11 9" /></g>,
   albums: <path {...line} d="M5 10h14v10H5zM7 7h10M9 4h6" />,
   artists: <g {...line}><circle cx="12" cy="8.5" r="3.8" /><path d="M5 20c.6-4 3.3-5.5 7-5.5S18.4 16 19 20" /></g>,
+  people: <g {...line}><circle cx="9" cy="8.2" r="3.4" /><path d="M2.8 19.5c.5-3.800 2.900-5.300 6.200-5.300s5.700 1.500 6.200 5.300M15.500 4.900a3.400 3.400 0 0 1 0 6.600M17.800 14.600c2 .6 3.100 2.200 3.400 4.900" /></g>,
   lists: <g {...line}><path d="M4 6h11M4 11h8M4 16h5" /><ellipse cx="14.5" cy="18" rx="2.5" ry="2" /><path d="M17 18V9l3.5-1" /></g>,
   library: <path {...line} d="M5 5v14M9 5v14M13 5.5l5 13.5" />,
   play: <path {...solid} d="M7.5 5.2v13.6L18.8 12z" />,

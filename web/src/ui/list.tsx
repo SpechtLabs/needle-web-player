@@ -1,6 +1,7 @@
 // A list of songs. Only the rows that can be seen exist, so a library of any size scrolls the same.
 import type { ComponentChildren, RefObject } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import type { Person } from '../api.ts'
 import type { Song } from '../library.ts'
 import { fresh, library, player, queue, toggle } from '../model.ts'
 import { clock, spoken } from '../say.ts'
@@ -9,6 +10,7 @@ import { Bars, Icon } from './icons.tsx'
 import { isTouch, mod, rem } from './look.ts'
 import { showMenu, songItems, type Item } from './menu.tsx'
 import { Cover } from './parts.tsx'
+import { Face } from './share.tsx'
 
 /** Which rows are near the visible part of the scrolling area around them. */
 export function useWindow(ref: RefObject<HTMLElement | null>, count: number, row: number): [from: number, to: number] {
@@ -60,11 +62,15 @@ interface Props {
   items?: (places: ReadonlySet<number>) => Item[]
   /** Songs the last change brought. */
   brought?: ReadonlySet<string>
+  /** Who added the song in each row, where that could be several people. */
+  by?: (row: Row) => Person | undefined
+  /** Songs somebody else added since this person looked. */
+  isNew?: (row: Row) => boolean
   /** Songs are still coming in. */
   busy?: boolean
 }
 
-export function SongList({ rows, label, onOpen, numbers, covers = true, albums, small, grips, hideArtist, nowKey, remove, removes = 'Remove', move, zone: z, items, brought, busy }: Props) {
+export function SongList({ rows, label, onOpen, numbers, covers = true, albums, small, grips, hideArtist, nowKey, remove, removes = 'Remove', move, zone: z, items, brought, busy, by: whose, isNew }: Props) {
   const box = useRef<HTMLDivElement>(null), row = Math.round(rem.value * (small ? 3 : isTouch.value ? 3.75 : 3.375)), n = rows.length
   const [from, to] = useWindow(box, n, row)
   const [active, setActive] = useState(0), [picked, pick] = useState<ReadonlySet<number>>(new Set()), focusNext = useRef(false)
@@ -114,15 +120,16 @@ export function SongList({ rows, label, onOpen, numbers, covers = true, albums, 
 
   return <div class={`songs${small ? ' small' : ''}${busy ? ' busy' : ''}`} ref={box} role="list" aria-label={label} aria-busy={busy || undefined} style={{ '--row': `${row}px`, height: `${n * row}px` }}>
     {rows.slice(from, to).map((r, k) => {
-      const i = from + k, s = r.song, isNow = nowKey === undefined ? queue.value.current?.song === s.id : nowKey === r.key
-      const names = [s.title, s.artist, spoken(s.seconds)].join(', ') + (isNow ? ', playing' : '') + (picked.has(i) ? ', selected' : '') + (brought?.has(s.id) ? ', added just now' : '')
+      const i = from + k, s = r.song, who = whose?.(r), news = isNew?.(r), isNow = nowKey === undefined ? queue.value.current?.song === s.id : nowKey === r.key
+      const names = [s.title, s.artist, spoken(s.seconds)].join(', ') + (isNow ? ', playing' : '') + (picked.has(i) ? ', selected' : '') + (brought?.has(s.id) ? ', added just now' : '') + (who ? `, added by ${who.name === 'You' ? 'you' : who.name}` : '') + (news ? ', new' : '')
       return <div key={r.key} data-i={i} role="listitem" aria-setsize={n} aria-posinset={i + 1} class={`row${isNow ? ' now' : ''}${picked.has(i) ? ' picked' : ''}${fresh.value.has(s.id) ? ' fresh' : ''}${brought?.has(s.id) ? ' brought' : ''}`} style={{ top: `${i * row}px` }}
         onPointerDown={(e) => { if (!(e.target as Element).closest('.more')) dragFrom(e, () => drag(i)) }} onContextMenu={(e) => { if (isTouch.value && e.button !== 2) { e.preventDefault(); return } menu(e, i) }}>
         <button type="button" class="row-main" tabIndex={i === now || (k === 0 && (now < from || now >= to)) ? 0 : -1} aria-label={names} onFocus={() => { if (active !== i) setActive(i) }} onKeyDown={(e) => key(e, i)} onKeyUp={(e) => { if (e.key === ' ') e.preventDefault() }} onClick={(e) => click(e, i)} />
         {numbers && <span class="number" aria-hidden="true">{isNow ? <Bars still={!player.playing.value} /> : <><span class="digits">{numbers === 'track' ? s.track || i + 1 : i + 1}</span><Icon name="play" /></>}</span>}
         {covers && <Cover id={library.value.coverOf(s)} />}
-        <span class="names" aria-hidden="true"><span class="title">{isNow && !numbers && <Bars still={!player.playing.value} />}<span>{s.title}</span></span>{hideArtist !== s.artist && <span class="artist">{s.artist}</span>}</span>
+        <span class="names" aria-hidden="true"><span class="title">{isNow && !numbers && <Bars still={!player.playing.value} />}<span>{s.title}</span></span>{hideArtist !== s.artist && <span class="artist">{s.artist}{news && <b class="new"> · new</b>}</span>}</span>
         {albums && <span class="album" aria-hidden="true">{s.album}</span>}
+        {who && <Face of={who} small />}
         <span class="time" aria-hidden="true">{clock(s.seconds)}</span>
         <button type="button" class="icon-button more" tabIndex={i === now ? 0 : -1} aria-label={`More for ${s.title}`} aria-haspopup="menu" onClick={(e) => menu(e, i)}><Icon name="more" /></button>
         {move && grips && <span class="grip" aria-hidden="true"><Icon name="grip" /></span>}

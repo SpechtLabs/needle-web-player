@@ -475,3 +475,38 @@ input[type=range]:hover::-webkit-slider-thumb, input[type=range]:focus-visible::
 /* With little room the line stays where it is, after the last song, and what it says gets a row of its own. */
 @media (max-height: 38em) { .line.prose { position: static; } }
 @media (max-width: 18em) { .line.prose { flex-wrap: wrap; column-gap: .5rem; } .line.prose textarea { flex-basis: calc(100% - 2.5rem); } .line.prose > .line-end { min-height: 0; margin: 0 0 .75rem auto; } }
+
+/* Sharing */
+.face { flex: none; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 50%; color: #fff; font-size: .9375rem; font-weight: 600; }
+.small-face { width: 1.5rem; height: 1.5rem; font-size: .6875rem; pointer-events: none; }
+.new { color: var(--now); font-weight: 600; }
+.with-face { position: relative; display: block; flex: none; }
+.with-face .face { position: absolute; right: -.3125rem; bottom: -.3125rem; box-shadow: 0 0 0 2px var(--page); }
+.played.given { grid: none; }
+@container page (min-width: 38rem) { .played.given { grid-template-columns: 1fr 1fr; } }
+.side a.side-list .side-from { flex: none; margin-left: auto; color: var(--faint); } .sleeve-head .shared { margin-top: .125rem; } .side-from .icon { width: 1rem; height: 1rem; }
+.sheet { width: min(27rem, 100vw - 2rem); max-height: calc(100dvh - 3rem); padding: 0; border: 0; border-radius: 1.5rem; background: var(--lift); color: var(--ink); overflow: auto; box-shadow: 0 1.5rem 4rem rgb(0 0 0 / .3); }
+.sheet::backdrop { background: rgb(0 0 0 / .35); }
+.sheet-body { display: flex; flex-direction: column; gap: 1.25rem; padding: 1.375rem 1.25rem 1.5rem; }
+.sheet h2 { font-family: var(--head); font-stretch: 75%; font-size: 1.625rem; font-weight: 700; line-height: 1.1; padding-right: 2.75rem; overflow-wrap: anywhere; }
+.sheet h3, .sheet legend { font-size: .875rem; font-weight: 600; color: var(--pale); padding: 0 0 .5rem; margin: 0; }
+.sheet-close { position: absolute; top: .875rem; right: .875rem; width: 2.75rem; height: 2.75rem; background: var(--fill); border-radius: 50%; }
+.sheet small { display: block; font-size: .8125rem; font-weight: 400; color: var(--pale); margin-top: .0625rem; }
+.sheet b { font-weight: 600; }
+.small-print { font-size: .8125rem; color: var(--pale); text-wrap: pretty; }
+.people { display: flex; flex-wrap: wrap; gap: .625rem; }
+.person-pick { display: flex; align-items: center; gap: .625rem; min-height: 3.25rem; padding: 0 1.125rem 0 .5rem; border-radius: 2rem; background: var(--fill); font-weight: 600; }
+.person-pick.on { background: var(--ink); color: var(--lift); }
+.person-pick input, .roles input { width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--ink); }
+.person-pick:has(:focus-visible), .roles label:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+.roles label { display: flex; align-items: center; gap: .75rem; min-height: 4rem; padding: .5rem 1rem; background: var(--fill); }
+.roles label > span { flex: 1; } .roles label:first-of-type { border-radius: 1rem 1rem 0 0; border-bottom: 1px solid var(--hair); } .roles label:last-of-type { border-radius: 0 0 1rem 1rem; }
+.sheet .button { justify-content: center; min-height: 3.125rem; border-radius: 2rem; }
+.with { display: flex; flex-direction: column; gap: .75rem; } .with + .with { margin-top: .5rem; }
+.with-row { display: flex; align-items: center; gap: .75rem; min-height: 3.5rem; } .with-row .names { flex: 1; min-width: 0; }
+.ends { color: #b42318; } .sheet .button.ends { background: var(--fill); }
+.choices { display: flex; flex-direction: column; border-radius: 1.125rem; background: var(--fill); overflow: hidden; }
+.choices button { padding: .875rem 1.125rem; font-weight: 600; } .choices button + button { border-top: 1px solid var(--hair); }
+@media (hover: hover) { .choices button:hover:not(:disabled) { background: var(--chosen); } }
+@media (prefers-color-scheme: dark) { .ends { color: #ff9a8b; } }
+@media (max-width: 40rem) { .sheet { width: 100vw; max-width: none; margin: auto 0 0; border-radius: 1.75rem 1.75rem 0 0; } .sheet-body { padding-bottom: calc(1.5rem + env(safe-area-inset-bottom)); } }

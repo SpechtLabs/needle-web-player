@@ -37,6 +37,49 @@ check('sign-in keeps no secret where a script could read it', async () => {
   await c.close()
 })
 
+check('a shared playlist stays in step, and each side does only what it may', async () => {
+  const mine = d.mock.lists.find((l) => l.name === 'Kitchen, loud')!, before = [...mine.songs], n = before.length
+  const ben = await visit(b, d.url, 'laptop', false, {}, 'ben'), demo = await open()
+  const look = (p: Page) => p.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')) })
+  try {
+    assert.equal(await ben.getByText('Kitchen, loud').count(), 0)
+    await demo.reload(); await demo.waitForSelector('.app'); await go(demo, `/playlist/${mine.id}`)
+    await demo.getByRole('button', { name: 'Share', exact: true }).click()
+    await demo.getByRole('dialog').getByText('What Ben can do').waitFor()
+    await axeOn(demo, 'the sheet for sharing')
+    await demo.getByRole('button', { name: 'Share with Ben' }).click()
+    await demo.getByText('Shared with Ben').waitFor()
+    await look(ben); await go(ben, '/playlists'); await ben.getByRole('heading', { name: 'Shared with you' }).waitFor(); await ben.getByText('From Demo').first().waitFor()
+    // New until it was opened, and then marked as long as the page is open.
+    mine.songs.push(d.mock.song(before[0]!.id)!); await new Promise((r) => setTimeout(r, 10500)); await look(ben); await ben.getByText('1 new song').waitFor()
+    await ben.locator('.given a').click(); await until('songs', async () => (await titles(ben)).length === n + 1); assert.equal(await ben.locator('.body .row .new').count(), 1)
+    await until('seen', async () => (await ben.evaluate(async () => (await (await fetch('shares')).json()).theirs[0].fresh.length)) === 0)
+    assert.equal(await ben.locator('.body .row .new').count(), 1)
+    // Ben adds by typing, and it arrives in Navidrome.
+    await ben.keyboard.press('/'); await ben.keyboard.type('tailwind'); await ben.keyboard.press('Enter')
+    await until('there', () => mine.songs.at(-1)!.title === 'Tailwind'); await until('here', async () => (await titles(ben)).at(-1) === 'Tailwind')
+    await ben.keyboard.press('Escape'); await ben.keyboard.press('Escape')
+    // Nobody else's songs go.
+    await ben.locator('.body .row-main').first().click({ button: 'right' }); await ben.getByRole('menuitem', { name: 'Remove', exact: true }).click(); await ben.getByText('Only Demo can take that out').first().waitFor()
+    assert.equal(mine.songs.length, n + 2)
+    await look(demo); await until('in the owner\'s page', async () => (await titles(demo)).at(-1) === 'Tailwind')
+    await until('with a name on it', async () => (await demo.locator('.body .row-main').last().getAttribute('aria-label'))!.includes('added by Ben'))
+    await ben.locator('.body .row-main').last().click({ button: 'right' }); await ben.getByRole('menuitem', { name: 'Remove', exact: true }).click(); await until('gone', () => mine.songs.length === n + 1)
+    // Leaving touches only his side. A copy is his own.
+    await ben.getByRole('button', { name: 'Shared by Demo' }).click(); await ben.getByRole('button', { name: 'Remove from my playlists' }).click(); await ben.getByRole('button', { name: /^Keep a copy/ }).click()
+    await until('a copy', () => d.mock.lists.some((l) => l.owner === 'ben' && l.name === mine.name && l.songs.length === n + 1)); assert.equal(mine.songs.length, n + 1)
+    await until('no longer shared', () => ben.evaluate(async () => (await (await fetch('shares')).json()).theirs.length === 0))
+    // And the owner can end it.
+    await look(demo); await demo.getByRole('button', { name: 'Share', exact: true }).click(); await demo.getByRole('button', { name: 'Share with Ben' }).click(); await demo.getByText('Shared with Ben').waitFor()
+    await look(ben); await go(ben, '/playlists'); await ben.getByRole('heading', { name: 'Shared with you' }).waitFor()
+    await demo.getByRole('button', { name: 'Sharing' }).click(); await demo.getByRole('button', { name: 'Change what Ben can do' }).click(); await demo.getByRole('button', { name: 'Stop sharing with Ben' }).click()
+    await until('over', async () => !(await demo.getByText('Shared with Ben').count())); await look(ben); await until('gone for Ben', async () => !(await ben.getByRole('heading', { name: 'Shared with you' }).count()))
+  } finally {
+    mine.songs = before; for (const l of d.mock.lists.filter((x) => x.owner === 'ben')) d.mock.lists.splice(d.mock.lists.indexOf(l), 1)
+    await ben.context().close(); await demo.context().close()
+  }
+})
+
 check('behind a proxy that signs people in, nobody types a password', async () => {
   const f = await startFront({ port: port - 1 }), c = await b.newContext(), p = await c.newPage()
   try {

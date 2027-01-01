@@ -14,6 +14,7 @@ import { MenuLayer, showMenu } from './menu.tsx'
 import * as P from './pages.tsx'
 import { Column, Dock, Mini, PlayerPage } from './player.tsx'
 import { beginList, isTyping, saysInLine } from './typing.ts'
+import { ShareLayer } from './share.tsx'
 
 function Current() {
   const { page, id } = at.value
@@ -46,7 +47,7 @@ function Sidebar() {
       {places.map(([p, name, icon]) => <a key={p} href={href(p)} aria-current={on(p)} ref={p === 'queue' ? queue : undefined}><Icon name={icon} /><span>{name}</span>{p === 'queue' && waits > 0 && <small aria-label={count(waits, 'song')}>{waits}</small>}</a>)}
       <SideDrafts />
       <h2><a href={href('playlists')} aria-current={on('playlists')}>Playlists</a></h2>
-      {M.lists.value.map((l) => <SideList key={l.id} list={l} now={on('playlist', l.id)} />)}
+      {[...M.lists.value, ...M.theirs.value].map((l) => <SideList key={l.id} list={l} now={on('playlist', l.id)} />)}
       <button type="button" class="side-new" onClick={() => beginList()} aria-current={on('new')}><Icon name="plus" /><span>New playlist</span></button>
       <SideDescribe />
     </div>
@@ -56,8 +57,8 @@ function Sidebar() {
 }
 function SideList({ list: l, now }: { list: M.List; now: 'page' | undefined }) {
   const ref = useRef<HTMLAnchorElement>(null)
-  useEffect(() => zone(ref.current, { id: `side ${l.id}`, takes: (d) => !l.readOnly && d.from !== `list ${l.id}`, drop: (d) => M.addToList(l.id, d.songs) }))
-  return <a ref={ref} class="side-list" href={href('playlist', l.id)} aria-current={now} draggable={false} onContextMenu={(e) => showMenu(l.name, P.listItems(l), e)}><span>{l.name}</span>{M.isOn('playlist', l.id) && <Bars still />}</a>
+  useEffect(() => zone(ref.current, { id: `side ${l.id}`, takes: (d) => M.canAdd(l) && d.from !== `list ${l.id}`, drop: (d) => M.addToList(l.id, d.songs) }))
+  return <a ref={ref} class="side-list" href={href('playlist', l.id)} aria-current={now} draggable={false} onContextMenu={(e) => showMenu(l.name, P.listItems(l), e)}><span>{l.name}</span>{l.from && <span class="side-from" title={`From ${l.from.owner.name}`}><Icon name="people" /><span class="hidden">from {l.from.owner.name}</span></span>}{M.isOn('playlist', l.id) && <Bars still />}</a>
 }
 /** Says when something isn't as usual. Otherwise it's empty. */
 function Standing() {
@@ -97,7 +98,7 @@ export function App() {
       {sh === 'phone' && !(typing || isTyping.value) && <div class="thumb"><Mini /><Tabs /></div>}
     </div>
     {covered && <PlayerPage />}
-    <Says /><MenuLayer /><DragLayer />
+    <Says /><ShareLayer /><MenuLayer /><DragLayer />
   </>
 }
 
