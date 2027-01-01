@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.14](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.13...v0.1.14) (2027-01-01)
+
+
+### Bug Fixes
+
+* show who added each song only once there's more than one ([#40](https://github.com/SpechtLabs/needle-web-player/issues/40)) ([267de0f](https://github.com/SpechtLabs/needle-web-player/commit/267de0fb80da59340446bde6ef7dc5db87be604c))
+
 ## [0.1.13](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.12...v0.1.13) (2027-01-01)
 
 
