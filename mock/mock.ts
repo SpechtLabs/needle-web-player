@@ -6,7 +6,7 @@ import { cover } from './covers.ts'
 import { coverOf, makeLibrary, type Song } from './library.ts'
 import { chord, flac, rate, wav } from './sound.ts'
 
-interface List { id: string; name: string; owner: string; readonly: boolean; changed: string; songs: Song[] }
+interface List { id: string; name: string; comment: string; owner: string; readonly: boolean; changed: string; songs: Song[] }
 export interface Mock { server: Server; url: string; lists: List[]; calls: string[]; stars: Map<string, string>; ratings: Map<string, number>; plays: { id: string; time: number }[]; artistOf(song: string): string; close(): Promise<void> }
 
 /** With `header`, it takes the name a proxy sends there, and knows it once its own page was opened, like Navidrome. */
@@ -15,7 +15,7 @@ export async function startMock({ port = 4599, extra = 0, playlists = true, head
   const find = (title: string) => songs.find((s) => s.title === title)!
   const calls: string[] = [], known = new Set<string>()
   let count = 0
-  const list = (name: string, titles: Song[], readonly = false): List => ({ id: `pl-${++count}`, name, owner: 'demo', readonly, changed: new Date(Date.UTC(2026, 11, 1) + count * 1000).toISOString(), songs: titles })
+  const list = (name: string, titles: Song[], readonly = false): List => ({ id: `pl-${++count}`, name, comment: '', owner: 'demo', readonly, changed: new Date(Date.UTC(2026, 11, 1) + count * 1000).toISOString(), songs: titles })
   const lists: List[] = !playlists ? [] : [
     list('Drive to the coast', [
       'Paper Harbour', 'Tailwind', 'Lemon Arcade', 'Three Fields Over', 'Slow Elevator', 'Forty Starlings', 'Last Boat', 'Marmalade Shuffle', 'Nineteen Small Fires', 'Causeway', '月の電車', 'Rent on Saturn', 'Port Side', 'Bell, No Brakes',
@@ -37,7 +37,7 @@ export async function startMock({ port = 4599, extra = 0, playlists = true, head
     const a = albums.find((x) => x.id === s.albumId)!, before = a.song.slice(0, a.song.indexOf(s)).reduce((n, x) => n + x.duration, 0)
     return chord([110, 123.47, 130.81, 146.83, 98][Number(a.id.slice(3)) % 5]!, Math.round((before + from) * rate), Math.round((s.duration - from) * rate))
   }
-  const shown = (p: List) => ({ id: p.id, name: p.name, owner: p.owner, public: false, readonly: p.readonly, songCount: p.songs.length, duration: p.songs.reduce((n, s) => n + s.duration, 0), created: p.changed, changed: p.changed })
+  const shown = (p: List) => ({ id: p.id, name: p.name, comment: p.comment, owner: p.owner, public: false, readonly: p.readonly, songCount: p.songs.length, duration: p.songs.reduce((n, s) => n + s.duration, 0), created: p.changed, changed: p.changed })
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://x')
@@ -81,7 +81,7 @@ export async function startMock({ port = 4599, extra = 0, playlists = true, head
         if (pl.readonly) return fail(50, 'Not allowed')
         const gone = new Set(q.getAll('songIndexToRemove').map(Number))
         pl.songs = [...pl.songs.filter((_, i) => !gone.has(i)), ...q.getAll('songIdToAdd').flatMap((i) => byId.get(i) ?? [])]
-        pl.name = q.get('name') ?? pl.name; touch(pl)
+        pl.name = q.get('name') ?? pl.name; pl.comment = q.get('comment') ?? pl.comment; touch(pl)
         return send({})
       }
       case 'deletePlaylist': if (!pl) return fail(70, 'Playlist not found'); lists.splice(lists.indexOf(pl), 1); return send({})

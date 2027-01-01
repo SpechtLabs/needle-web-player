@@ -135,8 +135,8 @@ func TestPlaylistChangesTravelInTheBody(t *testing.T) {
 	if got := c.form["songIdToAdd"]; len(got) != 2 || c.form.Get("t") != token {
 		t.Errorf("form %v", c.form)
 	}
-	if c.form.Has("public") || c.form.Has("comment") {
-		t.Error("sharing went through")
+	if c.form.Has("public") || c.form.Get("comment") != "x" {
+		t.Error("sharing went through, or the comment didn't")
 	}
 	b.calls = nil
 	if w := b.do(signedIn(httptest.NewRequest(http.MethodGet, "/rest/deletePlaylist?id=p", nil))); w.Code != http.StatusMethodNotAllowed {

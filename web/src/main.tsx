@@ -18,7 +18,7 @@ void M.start()
 addEventListener('keydown', (e) => {
   if (e.defaultPrevented || M.state.value !== 'ready') return
   const t = e.target as HTMLElement, writes = t.matches('input:not([type=range],[type=radio]),textarea,select'), k = e.key.toLowerCase()
-  if (mod(e) && k === 'z' && !e.shiftKey && (!writes || (t.closest('.line') && isSettled))) M.undo()
+  if (mod(e) && k === 'z' && !e.shiftKey && (!writes || (t.closest('.line') && (isSettled || (t.matches('.prose textarea') && !(t as HTMLTextAreaElement).value))))) M.undo()
   else if (mod(e) && k === 'k') { if (showsPlayer.value) closePlayer(); open('search'); focusLine() }
   else if (mod(e) && k === 's' && at.value.page === 'describe' && !showsPlayer.value) saveDraft()
   else if (writes || mod(e) || e.ctrlKey || e.metaKey || e.altKey) return

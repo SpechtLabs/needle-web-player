@@ -3,7 +3,7 @@ import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { byName, newest, type Album, type Artist, type Song } from '../library.ts'
 import { recentAlbums } from '../marks.ts'
-import { beginWith, draft } from '../compose.ts'
+import { drafts } from '../compose.ts'
 import * as M from '../model.ts'
 import { upcoming, type Entry } from '../queue.ts'
 import { isStraight } from '../rest.ts'
@@ -12,7 +12,7 @@ import { count, day, length, sum } from '../say.ts'
 import type { Quality } from '../sound.ts'
 import type { Reason } from '../taste.ts'
 import { canCompose } from '../api.ts'
-import { DraftTile, HomeLine, openDescribe } from './describe.tsx'
+import { changeInWords, DraftTiles, HomeLine, openDescribe } from './describe.tsx'
 import { Bars, Icon } from './icons.tsx'
 import { Line, Results, hitsBelow } from './line.tsx'
 import { Note, SongList, type Row } from './list.tsx'
@@ -127,7 +127,7 @@ const SmallSong = ({ song: s, note, play }: { song: Song; note?: string; play?: 
 export function Playlists() {
   const lists = M.lists.value, phone = shape.value === 'phone'
   return <Scroll class="pad"><Head title="Playlists" meta={phone ? undefined : count(lists.length, 'playlist')}>{phone ? <><IconButton icon="plus" label="New playlist" onClick={(e) => (canCompose.value ? showMenu('New playlist', [{ label: 'New playlist', act: () => beginList() }, { label: 'Describe a playlist', act: () => openDescribe() }], e) : beginList())} />{settingsButton()}</> : <>{canCompose.value && <Button icon="write" onClick={() => openDescribe()}>Describe a playlist</Button>}<Button icon="plus" onClick={() => beginList()}>New playlist</Button></>}</Head>
-    {lists.length || phone || draft.value ? <div class="tiles"><DraftTile />{phone && <FavoritesTile />}{lists.map((l) => <ListTile key={l.id} list={l} />)}</div> : null}{!lists.length && <Note>No playlists yet. Name one, then type the songs you want in it.</Note>}</Scroll>
+    {lists.length || phone || drafts.value.length ? <div class="tiles"><DraftTiles />{phone && <FavoritesTile />}{lists.map((l) => <ListTile key={l.id} list={l} />)}</div> : null}{!lists.length && <Note>No playlists yet. Name one, then type the songs you want in it.</Note>}</Scroll>
 }
 /** Wider windows have them in the sidebar. */
 function FavoritesTile() {
@@ -152,11 +152,13 @@ export function listItems(l: M.List): Item[] {
   return [
     { label: 'Play', off: none, act: () => M.put(s, l.songs) }, { label: 'Shuffle', off: none, act: () => M.shuffle(s, l.songs) }, { label: 'Play next', off: none, act: () => M.playNext(l.songs) }, { label: 'Add to queue', off: none, act: () => M.addToQueue(l.songs) },
     { label: 'Duplicate', line: true, act: () => open('playlist', M.makeList(`${l.name} copy`, l.songs)) },
-    ...(canCompose.value && !none ? [{ label: 'Describe one like this', act: () => openDescribe(`Like ${l.name}, but `) }, ...(l.readOnly ? [] : [{ label: 'Change in words', act: () => { beginWith(l); open('describe') } }])] : []),
+    ...(canCompose.value && !none ? [{ label: 'Describe one like this', act: () => openDescribe(`Like ${l.name}, but `) }, ...(l.readOnly ? [] : [{ label: 'Change in words', act: () => changeInWords(l) }])] : []),
     ...(l.readOnly ? [] : [{ label: 'Rename', act: () => { open('playlist', l.id); renaming.value = l.id } }, { label: 'Delete', line: true, act: () => M.deleteList(l.id) }]),
   ]
 }
 
+// Navidrome writes there which file a playlist came from. That's no sentence about it.
+const sentence = (comment: string) => (/^auto-imported/i.test(comment) ? '' : comment)
 export function PlaylistPage({ id }: { id: string }) {
   const l = M.list(id), page = useRef<HTMLDivElement>(null), n = l?.songs.length ?? 0, before = useRef({ id, n })
   const rows = useMemo<Row[]>(() => (l?.songs ?? []).flatMap((s, key) => { const song = M.library.value.song(s); return song ? [{ song, key }] : [] }), [l?.songs, M.library.value])
@@ -175,7 +177,7 @@ export function PlaylistPage({ id }: { id: string }) {
   const to = (i: number) => rows[i]?.key ?? l.songs.length, can = !l.readOnly
   return <div class="writing" ref={page}>
     <Scroll>
-      <SleeveHead title={l.name} meta={sum(M.songsOf(l)) + (l.readOnly ? " · Can't be changed here" : '')} cover={covers[0] ?? ''} art={<Mosaic songs={l.songs} name={l.name} />} more={(e) => showMenu(l.name, listItems(l), e)}
+      <SleeveHead title={l.name} by={sentence(l.comment)} meta={sum(M.songsOf(l)) + (l.readOnly ? " · Can't be changed here" : '')} cover={covers[0] ?? ''} art={<Mosaic songs={l.songs} name={l.name} />} more={(e) => showMenu(l.name, listItems(l), e)}
         rename={renaming.value === id ? { done: (name) => { renaming.value = ''; if (name) M.renameList(id, name) } } : null}>
         <PlayButtons empty={!rows.length} play={() => M.put(source, l.songs)} mix={() => M.shuffle(source, l.songs)} />
       </SleeveHead>
@@ -185,7 +187,7 @@ export function PlaylistPage({ id }: { id: string }) {
           {...(can ? { remove: (p: ReadonlySet<number>) => M.removeFromList(id, place(p)), move: (p: ReadonlySet<number>, i: number) => M.moveInList(id, place(p), to(i)) } : {})}
           zone={{ id: `list ${id}`, takes: () => can, drop: (d, i) => (d.from === `list ${id}` ? M.moveInList(id, new Set(d.keys), to(i)) : M.addToList(id, d.songs, to(i))) }} />
       </div>
-      {can && <Line prompt="Add a song" />}
+      {can && <Line prompt="Add a song" more={canCompose.value && rows.length ? { icon: 'write', label: 'Change in words', act: () => changeInWords(l) } : undefined} />}
       {can && !isTouch.value && !split && <p class="hint">{isTyping.value ? <>Return adds the song and you keep typing. {keyName.mod}Return plays it next, {keyName.shift}Return queues it.</> : <>Press / to type here.</>}</p>}
     </Scroll>
     {split && <Scroll class="below" id="hits"><Results /></Scroll>}
@@ -339,7 +341,7 @@ export function Search() {
 
 export function Settings() {
   const lib = M.library.value, keys: [string, string][] = [
-    ['Space', 'Play or pause'], ['/', 'Type into the line of this page, or search'], [`${keyName.mod}K`, 'Search'], [`${keyName.mod}Z`, 'Take back the last change to a playlist or the queue'], ['Shift ← →', 'Previous or next song'], ['P', 'Now playing'], ...(canCompose.value ? [['D', 'Describe a playlist'] as [string, string]] : []), ['L', 'Give the song that plays a heart, or take it back'],
+    ['Space', 'Play or pause'], ['/', 'Type into the line of this page, or search'], [`${keyName.mod}K`, 'Search'], [`${keyName.mod}Z`, 'Take back the last change to a playlist or the queue'], ...(canCompose.value ? [[`${keyName.mod}S`, 'Save a draft to your playlists'] as [string, string]] : []), ['Shift ← →', 'Previous or next song'], ['P', 'Now playing'], ...(canCompose.value ? [['D', 'Describe a playlist'] as [string, string]] : []), ['L', 'Give the song that plays a heart, or take it back'],
     ['↩', 'In the line: what the line is for'], [`${keyName.mod}↩`, 'In the line: play next'], [`${keyName.shift}↩`, 'In the line: add to the queue'], [`${keyName.alt}↩`, 'In the line: play now'], ['↑ ↓', 'Pick a song, with Shift several'], [`${keyName.alt}↑ ↓`, 'In a list: move the song'], [isMac ? '⌫' : 'Del', 'In a list: remove the song'], ['M', "In a list: open the song's menu"], ['Esc', 'Give back one thing at a time'],
   ]
   return <Scroll class="pad settings"><Head title="Settings" />
