@@ -347,6 +347,7 @@ input[type=range]:hover::-webkit-slider-thumb, input[type=range]:focus-visible::
 /* For a thumb */
 .thumb { padding: 0 .5rem; background: linear-gradient(transparent, var(--page) 1rem); position: relative; margin-top: -1rem; padding-top: 1rem; z-index: 3; }
 .mini { position: relative; overflow: hidden; display: flex; align-items: center; border-radius: .75rem; padding: .4375rem .375rem .4375rem .4375rem; }
+.mini::before { content: ""; position: absolute; inset: 0; z-index: 1; border: 1.5px solid var(--now); border-radius: inherit; pointer-events: none; }
 .mini::after { content: ""; position: absolute; left: 0; bottom: 0; height: 2px; width: var(--p); background: var(--on); opacity: .7; }
 .mini-song { display: flex; align-items: center; gap: .75rem; flex: 1; min-width: 0; } .mini-song .cover { width: 2.75rem; flex: none; border-radius: 2px; }
 .mini .icon-button { width: 2.75rem; height: 2.75rem; } .mini .icon { width: 1.625rem; height: 1.625rem; }
