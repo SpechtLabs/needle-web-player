@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.8](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.7...v0.1.8) (2027-01-01)
+
+
+### Bug Fixes
+
+* name a playlist in the language it was described in ([#27](https://github.com/SpechtLabs/needle-web-player/issues/27)) ([ce66346](https://github.com/SpechtLabs/needle-web-player/commit/ce6634678e38fd726e4037a4080c80ae35ea581f))
+
 ## [0.1.7](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.6...v0.1.7) (2027-01-01)
 
 
