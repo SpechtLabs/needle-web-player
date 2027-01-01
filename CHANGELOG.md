@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.7](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.6...v0.1.7) (2027-01-01)
+
+
+### Bug Fixes
+
+* keep to the language of the description, and ask again when the model answers without thinking ([#25](https://github.com/SpechtLabs/needle-web-player/issues/25)) ([f5c2c65](https://github.com/SpechtLabs/needle-web-player/commit/f5c2c658695c95361464a120aee9f1ad6890e9e2))
+
 ## [0.1.6](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.5...v0.1.6) (2027-01-01)
 
 
