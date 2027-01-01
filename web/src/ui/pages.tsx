@@ -3,7 +3,7 @@ import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { byName, newest, type Album, type Artist, type Song } from '../library.ts'
 import { recentAlbums } from '../marks.ts'
-import { drafts } from '../compose.ts'
+import { unsaved } from '../compose.ts'
 import * as M from '../model.ts'
 import { upcoming, type Entry } from '../queue.ts'
 import { isStraight } from '../rest.ts'
@@ -12,7 +12,7 @@ import { count, day, length, sum } from '../say.ts'
 import type { Quality } from '../sound.ts'
 import type { Reason } from '../taste.ts'
 import { canCompose } from '../api.ts'
-import { changeInWords, DraftTiles, HomeLine, openDescribe } from './describe.tsx'
+import { changeInWords, HomeLine, openDescribe, Unsaved, UnsavedCard } from './describe.tsx'
 import { Bars, Icon } from './icons.tsx'
 import { Line, Results, hitsBelow } from './line.tsx'
 import { Note, SongList, type Row } from './list.tsx'
@@ -71,6 +71,7 @@ export function Home() {
   const tiles = heard.flatMap((id) => { const l = M.list(id), a = lib.album(id); return l ? [<ListTile key={id} list={l} sub="Playlist" />] : a ? [<AlbumTile key={id} album={a} />] : [] })
   return <Scroll class="pad">
     <Head title="Home">{phone && settingsButton()}</Head>
+    <UnsavedCard />
     {top ? <Hero label={top.id === last ? 'Last played' : 'Start here'} title={top.name} songs={top.songs} source={M.listSource(top)} />
       : <section class="first"><h2 class="big">Make your first playlist</h2><p>Give it a name, then type the songs you want in it.</p><div class="buttons"><Button main icon="plus" onClick={() => beginList()}>New playlist</Button><Button icon="shuffle" onClick={() => M.shuffle({ kind: 'songs', id: '', title: 'all songs' }, ids(lib.songs))}>Shuffle all</Button>{canCompose.value && <Button icon="write" onClick={() => openDescribe()}>Describe one</Button>}</div></section>}
     <HomeLine />
@@ -127,7 +128,8 @@ const SmallSong = ({ song: s, note, play }: { song: Song; note?: string; play?: 
 export function Playlists() {
   const lists = M.lists.value, phone = shape.value === 'phone'
   return <Scroll class="pad"><Head title="Playlists" meta={phone ? undefined : count(lists.length, 'playlist')}>{phone ? <><IconButton icon="plus" label="New playlist" onClick={(e) => (canCompose.value ? showMenu('New playlist', [{ label: 'New playlist', act: () => beginList() }, { label: 'Describe a playlist', act: () => openDescribe() }], e) : beginList())} />{settingsButton()}</> : <>{canCompose.value && <Button icon="write" onClick={() => openDescribe()}>Describe a playlist</Button>}<Button icon="plus" onClick={() => beginList()}>New playlist</Button></>}</Head>
-    {lists.length || phone || drafts.value.length ? <div class="tiles"><DraftTiles />{phone && <FavoritesTile />}{lists.map((l) => <ListTile key={l.id} list={l} />)}</div> : null}{!lists.length && <Note>No playlists yet. Name one, then type the songs you want in it.</Note>}</Scroll>
+    <Unsaved saves />{unsaved.value.length > 0 && lists.length > 0 && <h2 class="above-tiles">Your playlists</h2>}
+    {lists.length || phone ? <div class="tiles">{phone && <FavoritesTile />}{lists.map((l) => <ListTile key={l.id} list={l} />)}</div> : null}{!lists.length && <Note>No playlists yet. Name one, then type the songs you want in it.</Note>}</Scroll>
 }
 /** Wider windows have them in the sidebar. */
 function FavoritesTile() {

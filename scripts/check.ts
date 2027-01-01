@@ -400,6 +400,29 @@ check('several drafts at once, and one that finishes elsewhere says so', async (
   await p.context().close()
 })
 
+check('a playlist that is not saved is never far away', async () => {
+  for (const size of ['laptop', 'phone'] as const) {
+    const p = await open(size), lists = d.mock.lists.length, kept = p.locator('.toast.kept'), card = p.locator('.unsaved-card'), rows = p.locator('.unsaved li')
+    assert.equal(await card.count(), 0); await describe(p, 'the first'); await written(p)
+    // Going somewhere that doesn't show it says once where it stays.
+    await go(p, '/library'); await kept.getByText('Not saved, kept in Playlists').waitFor(); assert.ok(await inSight(p, '.toast.kept .chip'), `${size}: the button`)
+    await kept.locator('a').click(); await p.locator('.row').first().waitFor(); await go(p, '/albums'); await p.waitForTimeout(150); assert.equal(await kept.count(), 0, `${size}: only once`)
+    assert.ok((await p.locator(size === 'laptop' ? '.side-draft > .cover' : '.tabs .dot').first().boundingBox())!.width < 40, `${size}: small in its place`)
+    // Home, the playlists and the field for the next one all have it, also after loading again.
+    await go(p, '/'); await p.reload(); await card.getByText('Slow Afternoon').waitFor(); await card.getByText(/^22 songs · /).waitFor(); assert.ok(await inSight(p, '.unsaved-card .buttons'), `${size}: on Home`)
+    await describe(p, 'the second'); await written(p); await go(p, '/'); await p.getByText('1 more not saved').click(); await p.getByRole('heading', { name: 'Your playlists' }).waitFor(); assert.equal(await rows.count(), 2)
+    if (size === 'phone') assert.equal(await p.locator('.tabs .dot').count(), 1); else assert.equal(await p.locator('.side-draft').count(), 2)
+    await go(p, '/describe'); assert.equal(await rows.count(), 2); assert.equal(await p.getByText('For instance').count(), size === 'phone' ? 0 : 1); assert.ok(await inSight(p, '.unsaved li:first-child'), `${size}: under the field`)
+    await rows.first().getByRole('button', { name: /^Play / }).click(); await until('it plays', async () => !!(await queue(p)).now)
+    // It's saved from where it stands, and that leads to it.
+    await go(p, '/playlists'); await rows.first().getByRole('button', { name: /^Save / }).click(); await until('saved', () => d.mock.lists.length === lists + 1); assert.equal(await rows.count(), 1); await p.waitForTimeout(150)
+    await p.locator('.toast').getByRole('button', { name: 'Open' }).click(); await p.getByRole('heading', { name: 'Slow Afternoon' }).first().waitFor(); assert.match(p.url(), /playlist\//)
+    // One that broke off goes on from its row.
+    d.gateway!.breaks = 6; await describe(p, 'slow and broken'); await news(p, /^It broke off/); await go(p, '/playlists'); await p.getByText(/^Broke off after \d+ songs$/).first().waitFor(); await rows.first().getByRole('button', { name: /^Go on with/ }).click(); await news(p, /^Done|added/)
+    await p.context().close()
+  }
+})
+
 check('the clock goes on while more is looked for, and the end leaves when somebody scrolls', async () => {
   const p = await open('laptop'), line = p.locator('.line.prose')
   await describe(p, 'for a long drive, 3 hours'); await line.getByText(/^\d+ songs? so far$/).waitFor()
@@ -417,10 +440,10 @@ check('a description waits for the one before it and starts by itself', async ()
   const p = await open('laptop'), lists = d.mock.lists.length, marks = async () => (await p.locator('.side-draft small').allInnerTexts()).join()
   await describe(p, 'the first, 3 hours'); await p.getByText(/songs? so far/).first().waitFor()
   await describe(p, 'the second one'); await p.getByRole('button', { name: 'Make it next' }).waitFor({ state: 'detached' })
-  await news(p, /^Starts by itself after/); assert.equal(await marks(), 'Next,Writing')
+  await news(p, /^Starts by itself after/); assert.match(await marks(), /^Next,\d+ songs? so far$/)
   await p.getByRole('button', { name: 'Take back' }).click(); await p.locator('.asking textarea').waitFor(); assert.equal(await p.locator('.asking textarea').inputValue(), 'the second one')
   await p.getByRole('button', { name: 'Make it next' }).click(); await news(p, /^Starts by itself after/)
-  await news(p, /^Done · 22 songs/); await until('both are drafts', async () => (await marks()) === 'Draft,Draft'); assert.equal(d.mock.lists.length, lists)
+  await news(p, /^Done · 22 songs/); await until('both are drafts', async () => /^22 songs · [^,]+,\d+ songs · [^,]+$/.test(await marks())); assert.equal(d.mock.lists.length, lists)
   // Right after saving, the draft for a change says nothing of it.
   await p.getByRole('button', { name: 'Save' }).click(); await p.locator('.line-says', { hasText: 'Saved to your playlists' }).waitFor(); await p.getByRole('button', { name: 'Change in words' }).click(); await p.getByText('No changes yet').waitFor(); assert.equal(await p.locator('.line.prose', { hasText: 'Saved to your playlists' }).count(), 0)
   await p.context().close()

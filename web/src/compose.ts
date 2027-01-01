@@ -340,6 +340,22 @@ export function beginWith(l: M.List): string {
 }
 /** A saved playlist that was opened for a change and left as it was. */
 export const isUntouched = (d: Draft) => { const l = d.list ? M.list(d.list) : undefined; return !!l && !d.turns.length && d.name === l.name && d.songs.length === l.songs.length && d.songs.every((s, i) => l.songs[i] === s) }
+/** Everything nobody has saved or discarded yet, the newest first. A playlist that was only opened for a change isn't among it. */
+export const unsaved = computed(() => drafts.value.filter((d) => d.typed || d.trouble || !isUntouched(d)))
+export const canSave = (d: Draft) => d.songs.length > 0 && !d.isOpen && !d.waits
+/** What's left to do with one that came to nothing, or to less. */
+export const rest = (d: Draft) => (isBusy.value || !canCompose.value || d.isOpen || d.waits || !d.trouble ? null : d.trouble.did ? 'Go on' : d.typed ? 'Retry' : null)
+export function finishRest(d: Draft) { void (d.trouble?.did ? goOn(d) : isBlank(d) ? compose(d.typed, d.id) : change(d, d.typed)) }
+/** The pages where everything that isn't saved stands already. */
+export const hasThem = (page: string) => page === 'home' || page === 'playlists' || page === 'describe'
+/** Somebody went somewhere that doesn't show it, so it's said once where it is. */
+const reminded = new Map<string, string>()
+export function remind(id: string, name: (d: Draft) => string) {
+  const d = drafts.peek().find((x) => x.id === id), { page } = at.peek()
+  if (!d || !canSave(d) || isUntouched(d) || reminded.get(id) === d.songs.join() || M.message.peek() || hasThem(page)) return
+  reminded.set(id, d.songs.join())
+  M.say(name(d), { open: ['describe', id], save: id })
+}
 /** Somebody saw how it ended, and scrolls on or leaves. */
 export const seen = (id: string) => { const d = drafts.peek().find((x) => x.id === id); if (d && !d.isSeen && !d.isOpen && d.turns.length) edit(id, (x) => ({ ...x, isSeen: true })) }
 export function leave(id: string) { seen(id); const d = drafts.peek().find((x) => x.id === id); if (d && !d.typed && !d.trouble && writing.peek() !== id && isUntouched(d)) drafts.value = drafts.peek().filter((x) => x.id !== id) }
