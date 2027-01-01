@@ -483,6 +483,7 @@ export const lists = computed(() => allLists.value.filter((l) => !l.gone))
 export const list = (id: string) => lists.value.find((l) => l.id === id)
 export const songsOf = (l: { songs: readonly string[] }) => l.songs.flatMap((id) => library.value.song(id) ?? [])
 const waits = (l: List) => !l.readOnly && (l.gone || !l.server || l.server.name !== l.name || l.server.comment !== l.comment || !same(l.server.songs, l.songs))
+export const isWaiting = waits
 export const waiting = computed(() => allLists.value.filter(waits).length)
 
 const edit = (id: string, f: (l: List) => List) => { allLists.value = allLists.value.map((l) => (l.id === id ? f(l) : l)) }
