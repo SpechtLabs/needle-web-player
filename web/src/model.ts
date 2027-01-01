@@ -1,8 +1,9 @@
 // What the page knows and what can be done with it.
-import { batch, computed, effect, signal, untracked } from '@preact/signals'
+import { batch, computed, effect, signal, untracked, type Signal } from '@preact/signals'
 import * as api from './api.ts'
 import { Library, newest, type Album, type Song } from './library.ts'
 import * as K from './marks.ts'
+import * as Live from './live.ts'
 import { merge, moved, same } from './merge.ts'
 import { Player } from './player.ts'
 import * as Q from './queue.ts'
@@ -19,11 +20,11 @@ export const isOffline = signal(false)
 /** Songs read so far, while the library comes in for the first time. */
 export const progress = signal(0)
 export const library = signal(new Library())
-export const player = new Player()
+const own = new Player()
 
 const problem = (e: unknown) => {
   if (!(e instanceof api.ApiError)) { console.error(e); return }
-  if (e.kind === 'signedOut') { state.value = 'signedOut'; player.pause() }
+  if (e.kind === 'signedOut') { state.value = 'signedOut'; own.pause() }
   if (e.kind === 'offline') isOffline.value = true
 }
 
@@ -45,10 +46,12 @@ function mark(songs: readonly string[]) {
   fadingFresh = window.setTimeout(() => { fresh.value = new Set() }, 1800)
 }
 
-interface Step { name: string; back: () => void }
+interface Step { name: string; back: () => void; isQueue?: boolean }
 const steps: Step[] = []
 export const canUndo = signal(false)
-function step(name: string, back: () => void) { steps.push({ name, back }); if (steps.length > 50) steps.shift(); canUndo.value = true }
+function step(name: string, back: () => void, isQueue = false) { steps.push({ name, back, isQueue }); if (steps.length > 50) steps.shift(); canUndo.value = true }
+/** What was done to one queue can't be taken back in another. */
+function forgetSteps() { steps.splice(0, steps.length, ...steps.filter((s) => !s.isQueue)); canUndo.value = steps.length > 0 }
 export function undo() {
   const s = steps.pop()
   canUndo.value = steps.length > 0
@@ -58,9 +61,35 @@ export function undo() {
 
 // MARK: queue
 
-export const queue = signal<Q.Queue>(Q.empty)
 export type Repeat = 'off' | 'all' | 'one'
-export const repeat = signal<Repeat>('off')
+const ownQueue = signal<Q.Queue>(Q.empty), ownRepeat = signal<Repeat>('off')
+/** The needle somewhere else that's controlled from here. Nil means what's shown is what plays in this page. */
+export const far = signal<{ id: string; name: string; kind: Live.Kind; isKnown: boolean } | null>(null)
+// What plays there, as far as it's known here. Changes show at once and are sent after.
+const farQueue = signal<Q.Queue>(Q.empty), farRepeat = signal<Repeat>('off'), farPlaying = signal(false), farWaiting = signal(false), farTime = signal(0), farVolume = signal<number | null>(null)
+/** A signal that stands for one of two, depending on where the music is. */
+const either = <T>(here: Signal<T>, there: Signal<T>, sent?: (v: T) => void) => ({
+  get value() { return far.value ? there.value : here.value },
+  set value(v: T) { if (far.peek()) { there.value = v; sent?.(v) } else here.value = v },
+  peek: () => (far.peek() ? there : here).peek(),
+})
+export const queue = either(ownQueue, farQueue, () => arrangeThere())
+export const repeat = either(ownRepeat, farRepeat, (r) => ask({ do: 'repeat', repeat: r }))
+/** Everything the pages need of the player, wherever it is. */
+export const player = {
+  playing: either(own.playing, farPlaying), waiting: either(own.waiting, farWaiting), time: either(own.time, farTime),
+  /** Only known here. */
+  stream: computed(() => (far.value ? null : own.stream.value)),
+  /** Null if the other device has no volume of its own. */
+  volume: computed(() => (far.value ? farVolume.value : own.volume.value)),
+  setVolume(v: number) { if (far.peek()) { farVolume.value = v; clearTimeout(louder); louder = window.setTimeout(() => ask({ do: 'volume', volume: v }), 80) } else own.setVolume(v) },
+  seek(to: number) { if (far.peek()) { runFrom(Math.min(Math.max(0, to), Math.max(0, (song.value?.seconds ?? 1) - 1))); ask({ do: 'seek', position: farTime.peek() }) } else own.seek(to) },
+  play() { if (far.peek()) { farPlaying.value = true; runFrom(farTime.peek()); ask({ do: 'resume' }) } else own.play() },
+  pause() { if (far.peek()) { runFrom(farTime.peek()); farPlaying.value = false; ask({ do: 'pause' }) } else own.pause() },
+  /** What sounds in this page, for a test to listen to. */
+  get song() { return own.song }, get elements() { return own.elements }, get lead() { return own.lead },
+}
+let louder = 0
 export const song = computed(() => { const c = queue.value.current; return c ? library.value.song(c.song) : undefined })
 export const nextSong = computed(() => { const n = Q.next(queue.value); return n && library.value.song(n.song) })
 export const isNow = (id: string) => queue.value.current?.song === id
@@ -70,10 +99,14 @@ function change(name: string, to: Q.Queue, undoable = true) {
   const old = queue.value
   if (to === old) return
   queue.value = to
-  if (undoable) step(name, () => { queue.value = Q.bringBack(queue.value, old) })
+  if (undoable) step(name, () => { queue.value = Q.bringBack(queue.value, old) }, true)
 }
 /** Makes the player follow the queue. */
-function begin(play = true) { const s = song.value; if (s) player.load(s, play); else player.clear() }
+function begin(play = true) {
+  const s = song.value
+  if (far.peek()) { farPlaying.value = play && !!s; runFrom(0); putOnThere(play); return }
+  if (s) own.load(s, play); else own.clear()
+}
 
 export function put(source: Q.Source, songs: readonly string[], from = 0) {
   if (!songs.length) return
@@ -109,30 +142,139 @@ export function clearQueue() { change('Clearing', Q.clearAdded(queue.value)); sa
 export function jump(key: number) { queue.value = Q.go(queue.value, key); begin() }
 export function setShuffled(on: boolean) { queue.value = Q.setShuffled(queue.value, on); say(on ? "What's left is shuffled" : 'Back in order') }
 
-export function toggle() { if (!song.value) return; if (player.playing.value) player.pause(); else if (player.song) player.play(); else begin() }
+export function toggle() { if (!song.value) return; if (player.playing.value) player.pause(); else if (far.value || own.song) player.play(); else begin() }
 export function skip() {
+  if (far.peek()) { const q = farQueue.peek(); if (Q.next(q)) { farQueue.value = Q.forward(q); runFrom(0) } ask({ do: 'next' }); return }
   if (Q.next(queue.value)) { queue.value = Q.forward(queue.value); begin() }
   else if (repeat.value !== 'off') { queue.value = Q.startOver(queue.value); begin() }
   else if (song.value) { player.pause(); player.seek(0) }
 }
 export function previous() {
+  if (far.peek()) { const q = farQueue.peek(); if (farTime.peek() <= 3 && q.played.length) farQueue.value = Q.back(q); runFrom(0); ask({ do: 'previous' }); return }
   if (player.time.value > 3 || !queue.value.played.length) { player.seek(0); return }
   queue.value = Q.back(queue.value); begin()
 }
 
+// What follows is about the music in this page, also while another device is being controlled.
 let failures = 0
-player.onAdvance = () => { failures = 0; stopListening(); queue.value = repeat.value === 'one' ? queue.value : Q.next(queue.value) ? Q.forward(queue.value) : Q.startOver(queue.value) }
-player.onEnd = () => {
-  stopListening()
-  if (repeat.value === 'one') begin()
-  else if (Q.next(queue.value) || repeat.value === 'all') skip()
-  else { player.pause(); player.seek(0) }
+const beginHere = (play = true, at = 0) => { const c = ownQueue.peek().current, s = c && library.peek().song(c.song); if (s) own.load(s, play, at); else own.clear() }
+function goOn() {
+  if (Q.next(ownQueue.value)) { ownQueue.value = Q.forward(ownQueue.value); beginHere() }
+  else if (ownRepeat.value !== 'off') { ownQueue.value = Q.startOver(ownQueue.value); beginHere() }
+  else if (own.song) { own.pause(); own.seek(0) }
 }
-player.onFail = (s) => {
-  const goesOn = ++failures < 4 && !!Q.next(queue.value)
+function goBack() {
+  if (own.time.value > 3 || !ownQueue.value.played.length) { own.seek(0); return }
+  ownQueue.value = Q.back(ownQueue.value); beginHere()
+}
+own.onAdvance = () => { failures = 0; stopListening(); const q = ownQueue.value; ownQueue.value = ownRepeat.value === 'one' ? q : Q.next(q) ? Q.forward(q) : Q.startOver(q) }
+own.onEnd = () => {
+  stopListening()
+  if (ownRepeat.value === 'one') beginHere()
+  else if (Q.next(ownQueue.value) || ownRepeat.value === 'all') goOn()
+  else { own.pause(); own.seek(0) }
+}
+own.onFail = (s) => {
+  const goesOn = ++failures < 4 && !!Q.next(ownQueue.value)
   say(goesOn ? `Couldn't play ${s.title}, so on to the next one` : `Couldn't play ${s.title}`)
-  if (goesOn && player.playing.value) skip(); else player.pause()
+  if (goesOn && own.playing.value) goOn(); else own.pause()
   void refresh()
+}
+
+// MARK: other devices
+
+/** What's asked of the other device last. What it says before it did that is old. */
+let asked = 0, askedAt = 0
+function ask(w: Live.Wish) {
+  const f = far.peek()
+  if (!f) return
+  askedAt = Date.now()
+  asked = Live.ask(f.id, w, () => { if (far.peek()?.id === f.id) { asked = 0; say(`${f.name} didn't answer`); Live.follow(f.id) } })
+}
+// A change to the queue and the press on play that belongs to it are one thing, so it's sent when both have happened.
+let waitsToSend: { play: boolean } | 'order' | null = null
+function later(what: { play: boolean } | 'order') {
+  const first = !waitsToSend
+  if (what !== 'order' || first) waitsToSend = what
+  if (first) queueMicrotask(() => {
+    const w = waitsToSend, q = Live.pack(farQueue.peek())
+    waitsToSend = null
+    if (w === 'order') ask({ do: 'arrange', queue: q }); else if (w) ask({ do: 'play', queue: q, position: farTime.peek(), playing: w.play })
+  })
+}
+const arrangeThere = () => later('order'), putOnThere = (play: boolean) => later({ play })
+
+let ran = { from: 0, at: 0 }
+/** The other device's place in the song, counted here until it says something new. */
+function runFrom(seconds: number) { ran = { from: seconds, at: performance.now() }; farTime.value = seconds }
+setInterval(() => { if (far.peek() && farPlaying.peek() && !farWaiting.peek()) farTime.value = Math.min(song.peek()?.seconds ?? 0, ran.from + (performance.now() - ran.at) / 1000) }, 250)
+
+export const devices = Live.others
+/** Another device that plays while this one is quiet. */
+export const elsewhere = computed(() => (far.value || own.playing.value ? undefined : devices.value.find((d) => d.now?.playing)))
+
+/** From now on everything here is about that device. Music that plays here goes along, unless something plays there already. */
+export function control(d: Live.Device) {
+  if (far.peek()?.id === d.id) return
+  const q = ownQueue.peek(), takes = !far.peek() && own.playing.peek() && !d.now?.playing && q.current, at = own.time.peek()
+  own.pause(); forgetSteps()
+  batch(() => {
+    far.value = { id: d.id, name: d.name, kind: d.kind, isKnown: !!takes }
+    farQueue.value = takes ? q : Q.empty; farRepeat.value = 'off'; farPlaying.value = !!takes; farWaiting.value = false; farVolume.value = null; runFrom(takes ? at : 0)
+  })
+  asked = 0; Live.follow(d.id)
+  if (takes) putOnThere(true)
+}
+/** Back to this page. The other device plays on. */
+export function controlHere(silent = false) {
+  const f = far.peek()
+  if (!f) return
+  forgetSteps(); far.value = null; Live.follow('')
+  if (!silent) say('Back to this browser')
+}
+/** Brings the music from the other device into this page, at the same second. */
+export function bringHere() {
+  const f = far.peek(), q = farQueue.peek(), at = farTime.peek(), play = farPlaying.peek()
+  if (!f || !q.current) return
+  ask({ do: 'pause' })
+  controlHere(true); ownQueue.value = q; beginHere(play, at)
+  say(`Brought here from ${f.name}`)
+}
+
+const phase = () => (own.waiting.peek() && own.playing.peek() ? 'waiting' : own.playing.peek() ? 'playing' : ownQueue.peek().current ? 'paused' : 'stopped')
+const did: Record<string, number> = {}
+function linkUp() {
+  Live.link({
+    brief: () => { const c = ownQueue.peek().current, s = c && library.peek().song(c.song); return s ? { song: s.id, title: s.title, artist: s.artist, playing: own.playing.peek() } : null },
+    state: () => ({ v: 1, phase: phase(), position: own.time.peek(), repeat: ownRepeat.peek(), volume: own.volume.peek(), done: { ...did }, queue: Live.pack(ownQueue.peek()) }),
+    wish: (from, n, w) => {
+      did[from] = n
+      if (w.do === 'play') { stopListening(true); ownQueue.value = Live.unpack(w.queue); if (ownQueue.peek().source) heard(ownQueue.peek().source!); beginHere(w.playing, w.position) }
+      else if (w.do === 'arrange') { const was = ownQueue.peek().current; ownQueue.value = Q.bringBack(ownQueue.peek(), Live.unpack(w.queue)); if (!was) beginHere(false) }
+      else if (w.do === 'resume') { if (own.song) own.play(); else beginHere() }
+      else if (w.do === 'pause') own.pause()
+      else if (w.do === 'next') goOn()
+      else if (w.do === 'previous') goBack()
+      else if (w.do === 'seek') own.seek(w.position)
+      else if (w.do === 'repeat') ownRepeat.value = w.repeat
+      else if (w.do === 'volume') own.setVolume(Math.min(1, Math.max(0, w.volume)))
+      Live.tell()
+    },
+    heard: (from, s, later) => {
+      const f = far.peek()
+      if (f?.id !== from || (!Live.knows(s, asked) && Date.now() - askedAt < 5000)) return
+      batch(() => {
+        if (!f.isKnown) far.value = { ...f, isKnown: true }
+        farQueue.value = Live.unpack(s.queue); farRepeat.value = s.repeat; farPlaying.value = s.phase === 'playing' || s.phase === 'waiting'; farWaiting.value = s.phase === 'waiting'; farVolume.value = s.volume ?? null
+        runFrom(s.position + later)
+      })
+    },
+    gone: (id) => { const f = far.peek(); if (f?.id === id) { controlHere(true); say(`${f.name} is gone. Back to this browser`) } },
+  })
+  // Whatever changes here is news for the others. The place in the song only is when it jumps.
+  effect(() => { void ownQueue.value; void own.playing.value; void own.waiting.value; void ownRepeat.value; void own.volume.value; void library.value; Live.tell() })
+  let last = { time: 0, at: 0 }
+  effect(() => { const t = own.time.value, now = performance.now(), gone = untracked(() => own.playing.value) ? (now - last.at) / 1000 : 0; if (Math.abs(t - last.time - gone) > 1.5) Live.tell(); last = { time: t, at: now } })
 }
 
 // MARK: what was put on, on this device only
@@ -186,12 +328,12 @@ interface Listening { key: number; song: Song; began: number; heard: number; las
 let listening: Listening | null = null
 /** Adds up what was really heard. Seeking doesn't count. */
 function listen(time: number) {
-  const c = queue.peek().current, now = performance.now()
+  const c = ownQueue.peek().current, now = performance.now()
   if (listening && listening.key !== c?.key) stopListening(true)
   const s = c && library.peek().song(c.song)
   if (!s) return
   const l = listening ??= { key: c.key, song: s, began: 0, heard: 0, last: time, clock: now, counted: false }
-  if (player.playing.peek() && time > l.last) { l.began ||= Date.now(); l.heard += Math.min(time - l.last, (now - l.clock) / 1000 + 0.3) }
+  if (own.playing.peek() && time > l.last) { l.began ||= Date.now(); l.heard += Math.min(time - l.last, (now - l.clock) / 1000 + 0.3) }
   l.last = time; l.clock = now
   if (l.counted || l.heard < K.enough(s.seconds) || !l.heard) return
   l.counted = true; failures = 0
@@ -206,7 +348,7 @@ function stopListening(left = false) {
   if (!l) return
   if (l.counted) { if (l.heard > l.song.seconds * 0.9) history.value = K.wasWhole(history.peek(), l.began) }
   // Left within half a minute while the music went on: that says something. Stopping doesn't.
-  else if (left && l.heard > 0 && l.heard < 30 && player.playing.peek()) history.value = K.addSkip(history.peek(), { song: l.song.id, album: l.song.albumId, at: l.began, whole: false })
+  else if (left && l.heard > 0 && l.heard < 30 && own.playing.peek()) history.value = K.addSkip(history.peek(), { song: l.song.id, album: l.song.albumId, at: l.began, whole: false })
 }
 
 let sendingMarks = 0, isSendingMarks = false, marksAgain = false
@@ -433,8 +575,7 @@ async function create(l: List) {
     renamed.set(l.id, v.id)
     edit(l.id, (x) => ({ ...x, id: v.id, server: v }))
     renamePage(l.id, v.id)
-    const q = queue.value
-    if (q.source?.id === l.id) queue.value = { ...q, source: { ...q.source, id: v.id } }
+    for (const s of [ownQueue, farQueue]) { const q = s.value; if (q.source?.id === l.id) s.value = { ...q, source: { ...q.source, id: v.id } } }
     lately.value = lately.value.map((h) => (h.source.id === l.id ? { ...h, source: { ...h.source, id: v.id } } : h))
   })
   if (waits(allLists.value.find((x) => x.id === v.id) ?? l)) sendsAgain = true
@@ -463,9 +604,9 @@ let scanned: string | undefined, readAt = 0
 
 export const quality = signal<Quality>(recall('quality', 'original'))
 export async function start() {
-  player.quality = quality.value
-  player.setVolume(recall('volume', 1))
-  repeat.value = recall('repeat', 'off')
+  own.quality = quality.value
+  own.setVolume(recall('volume', 1))
+  ownRepeat.value = recall('repeat', 'off')
   let who: string | null = null
   try { who = await api.whoAmI() } catch (e) { problem(e); who = recall<string | null>('user', null) }
   if (!who) { state.value = 'signedOut'; return }
@@ -513,7 +654,7 @@ export async function refresh() {
 }
 function restore() {
   const s = recall<Q.SavedQueue | null>('queue', null)
-  if (s) { queue.value = Q.load(s, (id) => !!library.value.song(id)); if (song.value) player.load(song.value, false, recall('time', 0)) }
+  if (s) { ownQueue.value = Q.load(s, (id) => !!library.value.song(id)); beginHere(false, recall('time', 0)) }
   lately.value = recall('lately', []); songsLately.value = recall('songsLately', [])
 }
 
@@ -521,21 +662,22 @@ let keeps = false
 function keep() {
   if (keeps) return
   keeps = true
-  effect(() => remember('queue', Q.save(queue.value)))
+  linkUp()
+  effect(() => remember('queue', Q.save(ownQueue.value)))
   effect(() => remember('lately', lately.value))
   effect(() => remember('songsLately', songsLately.value))
-  effect(() => remember('repeat', repeat.value))
-  effect(() => remember('volume', player.volume.value))
+  effect(() => remember('repeat', ownRepeat.value))
+  effect(() => remember('volume', own.volume.value))
   effect(() => { const l = allLists.value; void write('playlists', l) })
   effect(() => { const h = hearts.value; void write('hearts', h) })
   effect(() => { const r = ratings.value; void write('ratings', r) })
   effect(() => { const h = history.value; void write('history', h) })
-  effect(() => { void queue.value; const t = player.time.value; untracked(() => listen(t)) })
-  effect(() => { player.quality = quality.value; remember('quality', quality.value) })
-  effect(() => { const n = repeat.value === 'one' ? song.value : nextSong.value ?? (repeat.value === 'all' ? library.value.song(Q.startOver(queue.value).current?.song ?? '') : undefined); player.expect(n ?? null) })
+  effect(() => { void ownQueue.value; const t = own.time.value; untracked(() => listen(t)) })
+  effect(() => { own.quality = quality.value; remember('quality', quality.value) })
+  effect(() => { const q = ownQueue.value, c = ownRepeat.value === 'one' ? q.current : Q.next(q), n = c ? library.value.song(c.song) : (ownRepeat.value === 'all' ? library.value.song(Q.startOver(ownQueue.value).current?.song ?? '') : undefined); own.expect(n ?? null) })
   let second = -1, counted = -1
   effect(() => {
-    const t = Math.floor(player.time.value), c = queue.peek().current
+    const t = Math.floor(own.time.value), c = ownQueue.peek().current
     if (t === second) return
     second = t
     if (t % 5 === 0) remember('time', t)
@@ -549,7 +691,7 @@ function keep() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = Date.now(); if (waiting.value) void exchange() } else if (Date.now() - hiddenAt > 5000) void refresh() })
 }
 export async function leave() {
-  player.clear()
+  own.clear()
   await syncMarks()
   try { await api.signOut() } catch { /* the cookie stays until the server is back */ }
   forgetAll(); await wipe()

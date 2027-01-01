@@ -76,5 +76,7 @@ export function SeekBar() {
 }
 export function Volume() {
   const v = player.volume.value
+  // An Apple TV, for one, leaves that to the television.
+  if (v === null) return <span class="volume none" />
   return <label class="volume"><Icon name="volume" /><input type="range" min={0} max={100} value={Math.round(v * 100)} aria-label="Volume" style={{ '--p': `${v * 100}%` }} onInput={(e) => player.setVolume(Number(e.currentTarget.value) / 100)} /></label>
 }

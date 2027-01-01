@@ -5,11 +5,11 @@ import { addToList, addToQueue, artistRating, isLoved, library, lists, love, pla
 import { open } from '../route.ts'
 import { count } from '../say.ts'
 import { steerState, type Steer } from '../steer.ts'
-import { Icon } from './icons.tsx'
+import { Icon, type IconName } from './icons.tsx'
 import { shape } from './look.ts'
 import { beginList } from './typing.ts'
 
-export interface Item { label: string; act?: () => void; items?: Item[]; line?: boolean; off?: boolean; /** One of several to choose from. */ on?: boolean; /** Only says what the next ones are about. */ head?: boolean; /** In full, where the label alone could mean several. */ name?: string }
+export interface Item { label: string; act?: () => void; items?: Item[]; line?: boolean; off?: boolean; /** One of several to choose from. */ on?: boolean; /** Only says what the next ones are about. */ head?: boolean; /** In full, where the label alone could mean several. */ name?: string; icon?: IconName; /** A second, quieter line. */ note?: string }
 interface Shown { title: string; items: Item[]; x: number; y: number; from: Element | null; right?: boolean }
 const shown = signal<Shown | null>(null)
 
@@ -74,7 +74,7 @@ export function MenuLayer() {
   return <div class="veil" onPointerDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); hideMenu() } }} onContextMenu={(e) => e.preventDefault()}>
     <div class="menu" ref={box} role="menu" aria-label={m.title} onKeyDown={key}>
       <p class="menu-title">{m.title}</p>
-      <div class="menu-items">{m.items.map((i, n) => i.head ? <p key={n} class="menu-head" aria-hidden="true">{i.label}</p> : <button key={n} type="button" role={i.on === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={i.on} class={i.line ? 'after-line' : ''} aria-haspopup={i.items ? 'menu' : undefined} aria-label={i.name} disabled={i.off} onClick={() => pick(i)}><span>{i.label}</span>{i.items ? <Icon name="right" /> : i.on && <Icon name="check" />}</button>)}</div>
+      <div class="menu-items">{m.items.map((i, n) => i.head ? <p key={n} class="menu-head" aria-hidden="true">{i.label}</p> : <button key={n} type="button" role={i.on === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={i.on} class={i.line ? 'after-line' : ''} aria-haspopup={i.items ? 'menu' : undefined} aria-label={i.name} disabled={i.off} onClick={() => pick(i)}>{i.icon && <Icon name={i.icon} />}<span>{i.label}{i.note && <small>{i.note}</small>}</span>{i.items ? <Icon name="right" /> : i.on && <Icon name="check" />}</button>)}</div>
     </div>
   </div>
 }
