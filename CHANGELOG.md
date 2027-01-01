@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.10](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.9...v0.1.10) (2027-01-01)
+
+
+### Bug Fixes
+
+* leave out playlists of other accounts ([#32](https://github.com/SpechtLabs/needle-web-player/issues/32)) ([5a23d4e](https://github.com/SpechtLabs/needle-web-player/commit/5a23d4ea4ba2166eb9a53d6b42c8abf0c76dd73f))
+
 ## [0.1.9](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.8...v0.1.9) (2027-01-01)
 
 
