@@ -555,7 +555,9 @@ async function exchange() {
   try {
     do {
       sendsAgain = false
-      const there = await api.playlists(user.value)
+      const { mine: there, others } = await api.playlists(user.value)
+      // Versions before 0.1.10 showed those. They only go from this browser.
+      if (allLists.value.some((l) => l.server && others.has(l.server.id))) allLists.value = allLists.value.filter((l) => !l.server || !others.has(l.server.id))
       for (const l of allLists.value) {
         const s = l.server
         if (!s) { if (l.gone) allLists.value = allLists.value.filter((x) => x.id !== l.id); else await create(l); continue }
