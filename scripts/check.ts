@@ -337,6 +337,7 @@ check('a playlist from a description, changed in words, taken back and saved', a
   // The keyboard takes back too, from the blank line.
   // Nothing comes and nothing goes, and it's a change all the same.
   await p.locator('.prose textarea').fill('mix it up'); await p.keyboard.press('Enter'); await news(p, 'The same songs in another order')
+  assert.ok(await p.locator('.sleeve-names', { hasText: 'Warm, unhurried' }).count(), 'the head still says what the list is about')
   // Only the rows in sight are in the page, so it's their order that counts.
   const turned = await titles(p), both = first.filter((t) => turned.includes(t)); assert.ok(both.length > 5); assert.deepEqual(turned.filter((t) => first.includes(t)), both.toReversed())
   await p.locator('.line-news').getByRole('button', { name: 'Undo' }).click(); await until('in order again', async () => JSON.stringify(await titles(p)) === JSON.stringify(first))

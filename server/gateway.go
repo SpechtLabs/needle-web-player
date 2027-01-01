@@ -242,7 +242,12 @@ type reply struct {
 	stop            string
 	// think is called once, when the model has read everything and starts to weigh it up.
 	think func()
+	// mustThink refuses an answer that comes without a thought before it.
+	mustThink bool
 }
+
+// errHasty is an answer that began at once. Such lists have seven songs in a row by one artist.
+var errHasty = errors.New("the model didn't think")
 
 // hear takes one event of the answer.
 func (a *reply) hear(data []byte) error {
@@ -272,7 +277,11 @@ func (a *reply) hear(data []byte) error {
 		u := e.Message.Usage
 		a.in, a.cached = u.In+u.Written+u.Cached, u.Cached
 	case "content_block_start":
-		if e.Block.Type == "thinking" && a.think != nil {
+		if e.Block.Type != "thinking" {
+			return nil
+		}
+		a.mustThink = false
+		if a.think != nil {
 			a.think()
 			a.think = nil
 		}
@@ -283,6 +292,10 @@ func (a *reply) hear(data []byte) error {
 	case "content_block_delta":
 		if e.Delta.Type != "text_delta" {
 			return nil
+		}
+		if a.mustThink {
+			a.stop = "hasty"
+			return errHasty
 		}
 		a.all.WriteString(e.Delta.Text)
 		if !a.lines.add(e.Delta.Text) {
@@ -316,6 +329,8 @@ type question struct {
 	// take gets the answer line by line, and returns false once it has enough.
 	take  func(line string) bool
 	think func()
+	// mustThink gives up on an answer that comes without a thought, before anybody hears of it.
+	mustThink bool
 }
 
 func (g *gateway) stream(ctx context.Context, q question) (string, error) {
@@ -344,7 +359,7 @@ func (g *gateway) stream(ctx context.Context, q question) (string, error) {
 		return "", g.refusal(res)
 	}
 
-	said := reply{lines: lineReader{take: q.take}, think: q.think}
+	said := reply{lines: lineReader{take: q.take}, think: q.think, mustThink: q.mustThink}
 	// Whatever ends this, what it cost is known up to here.
 	defer func() {
 		g.log.Info("asked the model", "model", g.model, "request", id, "ms", time.Since(start).Milliseconds(), "in", said.in, "cached", said.cached, "out", said.out, "chars", said.all.Len(), "stop", said.stop)

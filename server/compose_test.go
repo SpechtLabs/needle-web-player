@@ -39,6 +39,9 @@ type studio struct {
 	log     strings.Builder
 }
 
+// hasty begins an answer that comes without a thought.
+const hasty = "at once: "
+
 func keyFile(t *testing.T, key any) string {
 	t.Helper()
 	raw, err := x509.MarshalPKCS8PrivateKey(key)
@@ -81,6 +84,11 @@ func newStudio(t *testing.T) *studio {
 			_, _ = io.WriteString(w, "event: x\ndata: "+string(raw)+"\n\n")
 		}
 		say(map[string]any{"type": "message_start", "message": map[string]any{"usage": map[string]int{"input_tokens": 10}}})
+		text, isHasty := strings.CutPrefix(text, hasty)
+		if !isHasty {
+			say(map[string]any{"type": "content_block_start", "content_block": map[string]string{"type": "thinking"}})
+		}
+		say(map[string]any{"type": "content_block_start", "content_block": map[string]string{"type": "text"}})
 		// In pieces that don't care about lines.
 		for len(text) > 0 {
 			n := min(7, len(text))
@@ -155,6 +163,7 @@ func library() []map[string]any {
 	}
 }
 
+// ask returns what the page hears, without the word that the model is thinking.
 func (s *studio) ask(more map[string]any) (int, []string) {
 	s.t.Helper()
 	q := map[string]any{"mode": "playlist", "wish": "slow", "albums": library()}
@@ -170,7 +179,7 @@ func (s *studio) ask(more map[string]any) (int, []string) {
 	for lines := bufio.NewScanner(w.Body); lines.Scan(); {
 		if n, ok := strings.CutPrefix(lines.Text(), "event: "); ok {
 			name = n
-		} else if d, ok := strings.CutPrefix(lines.Text(), "data: "); ok {
+		} else if d, ok := strings.CutPrefix(lines.Text(), "data: "); ok && name != "choosing" {
 			out = append(out, name+" "+d)
 		}
 	}
@@ -198,6 +207,25 @@ func TestComposeWritesAPlaylist(t *testing.T) {
 	if strings.Contains(s.log.String(), "slow") || strings.Contains(s.log.String(), "Bearer") {
 		t.Error("the log says too much")
 	}
+}
+
+func TestComposeAsksAgainWithoutAThought(t *testing.T) {
+	s := newStudio(t)
+	effort := func(i int) any { return s.asked[i]["output_config"].(map[string]any)["effort"] }
+	s.answers = []string{hasty + "name: Bad\n+ 1\n+ 2\n", "name: Good\n+ 3\n"}
+	_, got := s.ask(nil)
+	s.expect(got, `name {"text":"Good"}`, `add {"id":"id-c"}`, `done {}`)
+	if effort(0) != "medium" || effort(1) != "high" {
+		t.Error("the second try isn't more thorough", effort(0), effort(1))
+	}
+	// Only once, then it's what it is.
+	s.answers = []string{hasty + "+ 1\n", hasty + "+ 2\n", "+ 3\n"}
+	_, got = s.ask(nil)
+	s.expect(got, `add {"id":"id-b"}`, `done {}`)
+	// A small change needs no thought.
+	s.answers = []string{hasty + "+ 2\n"}
+	_, got = s.ask(map[string]any{"list": []string{"id-a"}})
+	s.expect(got, `add {"id":"id-b"}`, `done {}`)
 }
 
 func TestComposeKeepsToTheLength(t *testing.T) {

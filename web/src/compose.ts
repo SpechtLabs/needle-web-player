@@ -152,7 +152,7 @@ async function ask(text: string, was: Draft | undefined, from: Draft, goesOn: bo
     if (at.value.page === 'describe' && !at.value.id) replace('describe', id)
   })
 
-  let lacks = ''
+  let lacks = '', isNewList = false
   const take = (name: string, e: Said) => batch(() => {
     const now = find(id)
     if (!now) return
@@ -168,8 +168,7 @@ async function ask(text: string, was: Draft | undefined, from: Draft, goesOn: bo
     else if (name === 'name' && e.text) { if (!now.isNamed && !goesOn) { edit(id, (x) => ({ ...x, name: e.text! })); heard.value = `Called ${e.text}.` } }
     else if (name === 'clear') {
       isLeaving.value = true
-      // Something else altogether, so the old sentence doesn't describe it any more.
-      turn((t) => ({ ...t, gone: now.songs })); edit(id, (x) => ({ ...x, understood: x.turns.at(-1)?.understood ?? x.understood, lacks: '' }))
+      isNewList = true; turn((t) => ({ ...t, gone: now.songs }))
     } else if (name === 'remove' && e.id) { const r = e.id; edit(id, (x) => ({ ...x, songs: x.songs.filter((s) => s !== r) })); turn((t) => (t.added.includes(r) ? { ...t, added: t.added.filter((s) => s !== r) } : { ...t, gone: [...t.gone, r] })) }
     else if (name === 'add' && e.id && M.library.value.song(e.id)) {
       const { id: s, after } = e
@@ -211,6 +210,8 @@ async function ask(text: string, was: Draft | undefined, from: Draft, goesOn: bo
     if (did) {
       edit(id, (x) => ({ ...x, isOpen: false, trouble: wrong }))
       if (isStopped) turn((x) => ({ ...x, isStopped: true }))
+      // Something else altogether, so the old sentence doesn't describe it any more. Another order of it is still the same list.
+      if (isNewList && was && was.songs.filter((s) => now.songs.includes(s)).length < was.songs.length / 2) edit(id, (x) => ({ ...x, understood: t.understood ?? x.understood, lacks }))
       if (isMoved) turn((x) => ({ ...x, isMoved }))
       heard.value = isStopped ? `Stopped at ${count(n, 'song')}.` : failed ? '' : isFirst ? `Done. ${sum(M.songsOf(now))}. ${lacks}` : `${t.understood ?? ''} ${said({ ...t, isMoved })}. ${lacks}`
       if (isNew && !isStopped && !failed) took.value = [Math.round((Date.now() - since.value) / 1000), ...took.value].slice(0, 3)
