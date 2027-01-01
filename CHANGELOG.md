@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.17](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.16...v0.1.17) (2027-01-01)
+
+
+### Features
+
+* give needle a new icon, a woodpecker whose beak is the needle ([#46](https://github.com/SpechtLabs/needle-web-player/issues/46)) ([1ef6396](https://github.com/SpechtLabs/needle-web-player/commit/1ef639600cb2192f25474d3fb3469e36e167b6c7))
+
 ## [0.1.16](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.15...v0.1.16) (2027-01-01)
 
 
