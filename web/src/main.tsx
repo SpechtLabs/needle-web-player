@@ -61,4 +61,4 @@ if (session) {
 }
 effect(() => { const s = M.song.value; document.title = s && M.player.playing.value ? `${s.title}, ${s.artist}` : 'needle' })
 // For scripts/check.ts, which listens to the elements themselves.
-Object.assign(window, { needle: { player: M.player, queue: M.queue } })
+Object.assign(window, { needle: { player: M.player, queue: M.queue, song: M.song, devices: M.devices, far: M.far } })

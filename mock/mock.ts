@@ -59,6 +59,8 @@ export async function startMock({ port = 4599, extra = 0, playlists = true, head
       case 'getScanStatus': return send({ scanStatus: { scanning: false, count: songs.length, lastScan: '2026-12-20T00:00:00Z' } })
       case 'search3': return send({ searchResult3: { song: songs.slice(n('songOffset', 0), n('songOffset', 0) + n('songCount', 20)).map(marked) } })
       case 'getAlbumList2': return send({ albumList2: { album: albums.slice(n('offset', 0), n('offset', 0) + n('size', 10)).map(({ song: _, ...a }) => a) } })
+      // The page reads all songs at once, the native apps go by album.
+      case 'getAlbum': { const a = albums.find((x) => x.id === id); return a ? send({ album: { ...a, song: a.song.map(marked) } }) : fail(70, 'Album not found') }
       // Pretends that songs of about the same length sound alike.
       case 'getSonicSimilarTracks': {
         const s = byId.get(id)

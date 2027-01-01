@@ -25,6 +25,7 @@ export function DeviceButton({ quiet }: { quiet?: boolean }) {
 export function Elsewhere() {
   const f = M.far.value, d = M.elsewhere.value
   if (f) return M.song.value ? null : <div class="elsewhere"><Icon name={iconOf(f.kind)} /><span class="names"><span class="title"><span>{f.name}</span></span><span class="artist">{f.isKnown ? 'Nothing is on. What you play goes there' : 'Asking what it plays'}</span></span><button type="button" class="chip" aria-haspopup="menu" onClick={showDevices}>Change</button></div>
-  if (!d?.now) return null
+  // With nothing on, there's no player that could have the button.
+  if (!d?.now) return M.song.value || !M.devices.value.length ? null : <div class="elsewhere"><Icon name="devices" /><span class="names"><span class="title"><span>Play on another device</span></span><span class="artist">{M.devices.value.map((o) => o.name).join(', ')}</span></span><button type="button" class="chip" aria-haspopup="menu" aria-label="Play on another device" onClick={showDevices}>Choose</button></div>
   return <div class="elsewhere"><Icon name={iconOf(d.kind)} /><span class="names"><span class="title"><span>{d.now.title}</span></span><span class="artist">Plays {where(d)}</span></span><button type="button" class="chip" aria-label={`Control ${d.name}`} onClick={() => M.control(d)}>Control</button></div>
 }
