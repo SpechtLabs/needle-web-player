@@ -8,9 +8,14 @@ services:
     image: ghcr.io/spechtlabs/needle-web-player:latest
     environment:
       NAVIDROME_URL: http://navidrome:4533
+      # Only for sharing playlists, together with the plugin. See the README.
+      SHARE_DIR: /shares
+    volumes: ["shares:/shares"]
     ports: ["127.0.0.1:8080:8080"]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     depends_on: [navidrome]
     restart: unless-stopped
+volumes:
+  shares:

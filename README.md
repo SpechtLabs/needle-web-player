@@ -14,6 +14,7 @@ The container has to reach Navidrome under that address, so put both on the same
 | --- | --- |
 | `NAVIDROME_URL` | Where Navidrome is. Required unless `USER_HEADER` is set. |
 | `USER_HEADER` | The header in which your proxy names whoever it signed in. See below. |
+| `SHARE_DIR` | A folder for sharing playlists. See below. |
 | `LISTEN` | What to listen on, `:8080` unless you say otherwise. |
 
 Put https in front of it if anything but your own machine can reach it, and have that proxy send `X-Forwarded-Proto`. Without https the session cookie travels in the clear.
@@ -70,6 +71,22 @@ The container runs as user 65532, which has to be able to read the key.
 
 The model gets what was typed, the draft, and the titles, artists, albums, years, genres and lengths in the library. It doesn't get account names, plays, hearts or ratings. Songs and artists with one star are left out before anything is sent.
 
+## Sharing playlists
+
+Share a playlist with somebody who has an account on the same Navidrome, and decide whether they only listen or may add songs too. It stays your playlist, in Navidrome as before. What you add shows up on their side and what they add on yours, with a mark that says who added it. They can take out only their own songs. You can stop sharing at any time, and they can remove the playlist from their list, which changes nothing for you. needle on Mac, iPhone, iPad and Apple TV shows shared playlists as well.
+
+Navidrome can't share with a single person, and it lets nobody but the owner change a playlist. So this takes a small plugin inside Navidrome, and a folder in which needle's server remembers who shares what.
+
+1. Give the container a folder that stays, and set `SHARE_DIR` to it. The image has `/shares` for that, which `compose.example.yaml` uses. On the first start needle writes the file `plugin-token` into it.
+2. Download `needle.ndp` from the [latest release](https://github.com/SpechtLabs/needle-web-player/releases/latest), put it into Navidrome's plugin folder (`plugins` in its data folder unless you changed it), and restart Navidrome.
+3. Open the plugin in Navidrome's settings as an admin. Enter this server's address as Navidrome reaches it, for example `http://needle:8080`, and what's in `plugin-token`. Choose the people who want to share their playlists, save, and switch it on.
+
+People stand under "Share" once they've opened needle on this server, or were chosen for the plugin. Without the plugin nothing about sharing shows.
+
+Know what you allow with that. Navidrome lets a plugin do nearly everything the chosen people can do themselves through the Subsonic API, and for an admin that includes everybody's playlists. This one reads a playlist, adds songs to it or takes one out, and only if it belongs to the person it acts for; the source is in `plugin/`. Whoever gets hold of `plugin-token` could pose as needle's server and do those three things with the playlists of the people you chose. So keep the folder to yourself, and don't choose more people than you need.
+
+Updating the plugin switches it off in Navidrome until you switch it on again.
+
 ## On your own machine
 
 You need [mise](https://mise.jdx.dev).
@@ -81,6 +98,7 @@ mise run test      # types, queue, search, server
 mise run browser   # downloads headless Chromium, for the next two
 mise run check     # drives the page in it
 mise run shots     # takes pictures of every page into shots/
+mise run plugin    # the plugin for Navidrome, into plugin/dist
 mise run lint      # Go, YAML and the workflows
 ```
 
@@ -98,7 +116,7 @@ cosign verify ghcr.io/spechtlabs/needle-web-player:latest \
 
 ## What it's made of
 
-- Go for the server, standard library only. One binary holds the page, so the image has nothing else in it but certificates and weighs under 8 MB.
+- Go for the server, with one small library for the plugin's WebSocket. One binary holds the page, so the image has nothing else in it but certificates and weighs under 8 MB.
 - Preact and its signals for the page, at 75 kB packed for everything including the font; the icon adds 28. A queue that changes in five places at once wants signals; React would've weighed more than the whole page.
 - esbuild for bundling, TypeScript for checking.
 
