@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.16](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.15...v0.1.16) (2027-01-01)
+
+
+### Bug Fixes
+
+* round the playing song's cover like the bar around it ([#44](https://github.com/SpechtLabs/needle-web-player/issues/44)) ([2e3e992](https://github.com/SpechtLabs/needle-web-player/commit/2e3e992894edd8ff004c0d1e62c20f7c7ce081ca))
+
 ## [0.1.15](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.14...v0.1.15) (2027-01-01)
 
 
