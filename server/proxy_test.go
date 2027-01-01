@@ -49,7 +49,7 @@ func setUp(t *testing.T) *bench {
 		t.Fatal(err)
 	}
 	files := fstest.MapFS{"index.html": {Data: []byte("page")}, "assets/a.js": {Data: []byte("js")}, "assets/a.js.gz": {Data: []byte("gz")}}
-	b.h = newHandler(u, "", files, slog.New(slog.NewTextHandler(&b.log, nil)), nil)
+	b.h = newHandler(u, "", nil, files, slog.New(slog.NewTextHandler(&b.log, nil)), nil)
 	return b
 }
 
@@ -298,15 +298,15 @@ func TestUpstreamAddress(t *testing.T) {
 
 func TestBehindAProxyThatSignsPeopleIn(t *testing.T) {
 	b := setUp(t)
-	b.h = newHandler(nil, "Tailscale-User-Login", fstest.MapFS{"index.html": {Data: []byte("page")}}, slog.New(slog.NewTextHandler(&b.log, nil)), nil)
+	b.h = newHandler(nil, "Tailscale-User-Login", nil, fstest.MapFS{"index.html": {Data: []byte("page")}}, slog.New(slog.NewTextHandler(&b.log, nil)), nil)
 
 	r := httptest.NewRequest(http.MethodGet, "/session", nil)
 	r.Header.Set("Tailscale-User-Login", "ada@example.com")
-	if got := strings.TrimSpace(b.do(r).Body.String()); got != `{"straight":true,"user":"ada@example.com"}` {
+	if got := strings.TrimSpace(b.do(r).Body.String()); got != `{"compose":false,"straight":true,"user":"ada@example.com"}` {
 		t.Errorf("got %s", got)
 	}
 	// Without the header it's nobody, whatever a cookie says.
-	if got := strings.TrimSpace(b.do(signedIn(httptest.NewRequest(http.MethodGet, "/session", nil))).Body.String()); got != `{"straight":true,"user":""}` {
+	if got := strings.TrimSpace(b.do(signedIn(httptest.NewRequest(http.MethodGet, "/session", nil))).Body.String()); got != `{"compose":false,"straight":true,"user":""}` {
 		t.Errorf("got %s", got)
 	}
 	if w := b.do(httptest.NewRequest(http.MethodGet, "/", nil)); w.Code != http.StatusOK || w.Body.String() != "page" {

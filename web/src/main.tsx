@@ -1,9 +1,10 @@
 import { effect } from '@preact/signals'
 import { render } from 'preact'
-import { coverAddress } from './api.ts'
+import { canCompose, coverAddress } from './api.ts'
 import { middle } from './ground.ts'
 import * as M from './model.ts'
-import { closePlayer, open, openPlayer, showsPlayer } from './route.ts'
+import { at, closePlayer, open, openPlayer, showsPlayer } from './route.ts'
+import { openDescribe, saveDraft } from './ui/describe.tsx'
 import { mod, watchTextSize } from './ui/look.ts'
 import { App } from './ui/shell.tsx'
 import { focusLine, isSettled, lineOf } from './ui/typing.ts'
@@ -19,11 +20,13 @@ addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement, writes = t.matches('input:not([type=range],[type=radio]),textarea,select'), k = e.key.toLowerCase()
   if (mod(e) && k === 'z' && !e.shiftKey && (!writes || (t.closest('.line') && isSettled))) M.undo()
   else if (mod(e) && k === 'k') { if (showsPlayer.value) closePlayer(); open('search'); focusLine() }
+  else if (mod(e) && k === 's' && at.value.page === 'describe' && !showsPlayer.value) saveDraft()
   else if (writes || mod(e) || e.ctrlKey || e.metaKey || e.altKey) return
   else if (e.key === 'Escape' && showsPlayer.value) closePlayer()
   else if (e.key === ' ' && !t.closest('button,a,input,summary')) M.toggle()
-  else if (e.key === '/') { if (showsPlayer.value) closePlayer(); if (lineOf.value) focusLine(); else open('search') }
+  else if (e.key === '/') { if (showsPlayer.value) closePlayer(); if (!(lineOf.value || at.value.page === 'describe') || !focusLine()) open('search') }
   else if (k === 'l' && M.song.value) { const { id } = M.song.value; M.love([id], !M.isLoved(id)) }
+  else if (k === 'd' && canCompose.value) { if (showsPlayer.value) closePlayer(); openDescribe() }
   else if (k === 'p') { if (showsPlayer.value) closePlayer(); else openPlayer() }
   else if (e.shiftKey && e.key === 'ArrowRight' && !t.matches('input')) M.skip()
   else if (e.shiftKey && e.key === 'ArrowLeft' && !t.matches('input')) M.previous()

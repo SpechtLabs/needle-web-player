@@ -43,6 +43,11 @@ func main() {
 		log.Error(err.Error())
 		os.Exit(2)
 	}
+	ai, err := newGateway(os.Getenv, log)
+	if err != nil {
+		log.Error(err.Error())
+		os.Exit(2)
+	}
 	files, err := fs.Sub(dist, "dist")
 	if err != nil {
 		log.Error(err.Error())
@@ -50,9 +55,12 @@ func main() {
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	if ai != nil {
+		go ai.watch(ctx)
+	}
 	srv := &http.Server{
 		Addr:    listen,
-		Handler: newHandler(upstream, header, files, log, ctx.Done()),
+		Handler: newHandler(upstream, header, ai, files, log, ctx.Done()),
 		// No limit on writing: a paused song may keep its connection for hours.
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
@@ -81,12 +89,16 @@ func upstreamURL(s string) (*url.URL, error) {
 	if s == "" {
 		return nil, errors.New("NAVIDROME_URL is missing, for example http://navidrome:4533")
 	}
+	return plainURL("NAVIDROME_URL", s)
+}
+
+func plainURL(name, s string) (*url.URL, error) {
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, errors.New("NAVIDROME_URL isn't an http or https address")
+		return nil, errors.New(name + " isn't an http or https address")
 	}
 	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, errors.New("NAVIDROME_URL must be the plain address, without a user, a query or a fragment")
+		return nil, errors.New(name + " must be the plain address, without a user, a query or a fragment")
 	}
 	u.Path = strings.TrimSuffix(u.Path, "/")
 	return u, nil

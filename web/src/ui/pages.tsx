@@ -3,6 +3,7 @@ import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { byName, newest, type Album, type Artist, type Song } from '../library.ts'
 import { recentAlbums } from '../marks.ts'
+import { beginWith, draft } from '../compose.ts'
 import * as M from '../model.ts'
 import { upcoming, type Entry } from '../queue.ts'
 import { isStraight } from '../rest.ts'
@@ -10,6 +11,8 @@ import { at, href, open, pageKey, replace, type Page } from '../route.ts'
 import { count, day, length, sum } from '../say.ts'
 import type { Quality } from '../sound.ts'
 import type { Reason } from '../taste.ts'
+import { canCompose } from '../api.ts'
+import { DraftTile, HomeLine, openDescribe } from './describe.tsx'
 import { Bars, Icon } from './icons.tsx'
 import { Line, Results, hitsBelow } from './line.tsx'
 import { Note, SongList, type Row } from './list.tsx'
@@ -29,27 +32,27 @@ export function Scroll({ children, class: c = '', id }: { children: ComponentChi
 }
 
 /** Other layouts have the sidebar, and the browser's own button. */
-const BackButton = () => shape.value === 'phone' && ['playlist', 'album', 'artist', 'favorites', 'songs', 'albums', 'artists', 'queue', 'settings', 'new'].includes(at.value.page) && <IconButton icon="back" label="Back" class="go-back" onClick={() => (history.length > 1 ? history.back() : open('home'))} />
+const BackButton = () => shape.value === 'phone' && ['playlist', 'album', 'artist', 'favorites', 'songs', 'albums', 'artists', 'queue', 'settings', 'new', 'describe'].includes(at.value.page) && <IconButton icon="back" label="Back" class="go-back" onClick={() => (history.length > 1 ? history.back() : open('home'))} />
 
-function Head({ title, meta, children }: { title: string; meta?: ComponentChildren; children?: ComponentChildren }) {
+export function Head({ title, meta, children }: { title: string; meta?: ComponentChildren; children?: ComponentChildren }) {
   return <header class="head">{BackButton()}<div class="head-names"><h1>{title}</h1>{meta && <p class="meta">{meta}</p>}</div>{children && <div class="head-does">{children}</div>}</header>
 }
 /** The head of a playlist or an album takes the colour of the sleeve's edge. */
-function SleeveHead({ title, by, meta, cover, art, children, more, rename }: { title: string; by?: ComponentChildren; meta: string; cover: string; art: ComponentChildren; children: ComponentChildren; more?: (e: MouseEvent) => void; rename?: { done: (name: string | null) => void } | null }) {
+export function SleeveHead({ title, by, meta, cover, art, children, more, rename, onRename, class: c = '' }: { onRename?: () => void; class?: string; title: string; by?: ComponentChildren; meta: string; cover: string; art: ComponentChildren; children: ComponentChildren; more?: (e: MouseEvent) => void; rename?: { done: (name: string | null) => void } | null }) {
   const g = groundOf(cover)
-  return <header class={`sleeve-head ${g.class}`} style={g.style}>
+  return <header class={`sleeve-head ${g.class} ${c}`} style={g.style}>
     {BackButton()}
     <div class="sleeve">{art}</div>
     <div class="sleeve-names">
       {rename ? <input class="rename" value={title} aria-label="Name of the playlist" ref={(i) => { if (i && document.activeElement !== i) { i.focus(); i.select() } }} onBlur={(e) => rename.done(e.currentTarget.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') rename.done(null) }} />
-        : <h1 class={title.length > 28 ? 'long' : ''}>{title}</h1>}
+        : <h1 class={title.length > 28 ? 'long' : ''} onClick={onRename}>{title}</h1>}
       {by && <p class="by">{by}</p>}
       <p class="meta">{meta}</p>
       <div class="sleeve-does">{children}{more && <IconButton icon="more" label={`More for ${title}`} class="round" onClick={more} />}</div>
     </div>
   </header>
 }
-const toRows = (songs: readonly Song[]): Row[] => songs.map((song, key) => ({ song, key }))
+export const toRows = (songs: readonly Song[]): Row[] => songs.map((song, key) => ({ song, key }))
 const ids = (songs: readonly Song[]) => songs.map((s) => s.id)
 
 // MARK: home
@@ -69,7 +72,8 @@ export function Home() {
   return <Scroll class="pad">
     <Head title="Home">{phone && settingsButton()}</Head>
     {top ? <Hero label={top.id === last ? 'Last played' : 'Start here'} title={top.name} songs={top.songs} source={M.listSource(top)} />
-      : <section class="first"><h2 class="big">Make your first playlist</h2><p>Give it a name, then type the songs you want in it.</p><div class="buttons"><Button main icon="plus" onClick={() => beginList()}>New playlist</Button><Button icon="shuffle" onClick={() => M.shuffle({ kind: 'songs', id: '', title: 'all songs' }, ids(lib.songs))}>Shuffle all</Button></div></section>}
+      : <section class="first"><h2 class="big">Make your first playlist</h2><p>Give it a name, then type the songs you want in it.</p><div class="buttons"><Button main icon="plus" onClick={() => beginList()}>New playlist</Button><Button icon="shuffle" onClick={() => M.shuffle({ kind: 'songs', id: '', title: 'all songs' }, ids(lib.songs))}>Shuffle all</Button>{canCompose.value && <Button icon="write" onClick={() => openDescribe()}>Describe one</Button>}</div></section>}
+    <HomeLine />
     {songs.length > 0 && <Shelf title="Picked for today" under={knows ? 'From what you play, love and collect' : 'Play a few songs, and these will fit you better'} play={() => M.put(M.mix, ids(songs))}>
       <Rail songs label="Picked for today">{mixed.map(({ song, reason }, i) => <SmallSong key={song.id} song={song} note={said(reason, knows)} play={() => M.put(M.mix, ids(songs), i)} />)}</Rail></Shelf>}
     {tiles.length > 0 && <Shelf title="Played lately"><Rail label="Played lately">{tiles}</Rail></Shelf>}
@@ -122,8 +126,8 @@ const SmallSong = ({ song: s, note, play }: { song: Song; note?: string; play?: 
 
 export function Playlists() {
   const lists = M.lists.value, phone = shape.value === 'phone'
-  return <Scroll class="pad"><Head title="Playlists" meta={phone ? undefined : count(lists.length, 'playlist')}>{phone ? <><IconButton icon="plus" label="New playlist" onClick={() => beginList()} />{settingsButton()}</> : <Button icon="plus" onClick={() => beginList()}>New playlist</Button>}</Head>
-    {lists.length || phone ? <div class="tiles">{phone && <FavoritesTile />}{lists.map((l) => <ListTile key={l.id} list={l} />)}</div> : null}{!lists.length && <Note>No playlists yet. Name one, then type the songs you want in it.</Note>}</Scroll>
+  return <Scroll class="pad"><Head title="Playlists" meta={phone ? undefined : count(lists.length, 'playlist')}>{phone ? <><IconButton icon="plus" label="New playlist" onClick={(e) => (canCompose.value ? showMenu('New playlist', [{ label: 'New playlist', act: () => beginList() }, { label: 'Describe a playlist', act: () => openDescribe() }], e) : beginList())} />{settingsButton()}</> : <>{canCompose.value && <Button icon="write" onClick={() => openDescribe()}>Describe a playlist</Button>}<Button icon="plus" onClick={() => beginList()}>New playlist</Button></>}</Head>
+    {lists.length || phone || draft.value ? <div class="tiles"><DraftTile />{phone && <FavoritesTile />}{lists.map((l) => <ListTile key={l.id} list={l} />)}</div> : null}{!lists.length && <Note>No playlists yet. Name one, then type the songs you want in it.</Note>}</Scroll>
 }
 /** Wider windows have them in the sidebar. */
 function FavoritesTile() {
@@ -148,6 +152,7 @@ export function listItems(l: M.List): Item[] {
   return [
     { label: 'Play', off: none, act: () => M.put(s, l.songs) }, { label: 'Shuffle', off: none, act: () => M.shuffle(s, l.songs) }, { label: 'Play next', off: none, act: () => M.playNext(l.songs) }, { label: 'Add to queue', off: none, act: () => M.addToQueue(l.songs) },
     { label: 'Duplicate', line: true, act: () => open('playlist', M.makeList(`${l.name} copy`, l.songs)) },
+    ...(canCompose.value && !none ? [{ label: 'Describe one like this', act: () => openDescribe(`Like ${l.name}, but `) }, ...(l.readOnly ? [] : [{ label: 'Change in words', act: () => { beginWith(l); open('describe') } }])] : []),
     ...(l.readOnly ? [] : [{ label: 'Rename', act: () => { open('playlist', l.id); renaming.value = l.id } }, { label: 'Delete', line: true, act: () => M.deleteList(l.id) }]),
   ]
 }
@@ -194,6 +199,7 @@ export function NewList() {
     <input value={name} onInput={(e) => set(e.currentTarget.value)} placeholder="Name this playlist" aria-label="Name this playlist" ref={(i) => { if (i && !i.dataset.f) { i.dataset.f = '1'; i.focus() } }} autocomplete="off" onKeyDown={(e) => { if (e.key === 'Escape') history.back() }} />
     <p class="meta">{songs.length ? `${count(songs.length, 'song')} will be in it.` : 'Then you type the songs you want in it.'}</p>
     <div class="buttons"><Button main disabled={!name.trim()} onClick={make}>Make playlist</Button><Button onClick={() => history.back()}>Cancel</Button></div>
+    {canCompose.value && !songs.length && <button type="button" class="text-button or" onClick={() => openDescribe(name)}>Or describe it</button>}
   </form></Scroll>
 }
 
@@ -333,7 +339,7 @@ export function Search() {
 
 export function Settings() {
   const lib = M.library.value, keys: [string, string][] = [
-    ['Space', 'Play or pause'], ['/', 'Type into the line of this page, or search'], [`${keyName.mod}K`, 'Search'], [`${keyName.mod}Z`, 'Take back the last change to a playlist or the queue'], ['Shift ← →', 'Previous or next song'], ['P', 'Now playing'], ['L', 'Give the song that plays a heart, or take it back'],
+    ['Space', 'Play or pause'], ['/', 'Type into the line of this page, or search'], [`${keyName.mod}K`, 'Search'], [`${keyName.mod}Z`, 'Take back the last change to a playlist or the queue'], ['Shift ← →', 'Previous or next song'], ['P', 'Now playing'], ...(canCompose.value ? [['D', 'Describe a playlist'] as [string, string]] : []), ['L', 'Give the song that plays a heart, or take it back'],
     ['↩', 'In the line: what the line is for'], [`${keyName.mod}↩`, 'In the line: play next'], [`${keyName.shift}↩`, 'In the line: add to the queue'], [`${keyName.alt}↩`, 'In the line: play now'], ['↑ ↓', 'Pick a song, with Shift several'], [`${keyName.alt}↑ ↓`, 'In a list: move the song'], [isMac ? '⌫' : 'Del', 'In a list: remove the song'], ['M', "In a list: open the song's menu"], ['Esc', 'Give back one thing at a time'],
   ]
   return <Scroll class="pad settings"><Head title="Settings" />

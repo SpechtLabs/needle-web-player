@@ -64,7 +64,7 @@ export function escape(): boolean {
   if (typed.value) { type(''); return true }
   return false
 }
-export const focusLine = () => { const i = document.querySelector<HTMLInputElement>('.line input'); i?.focus(); return !!i }
+export const focusLine = () => { const i = document.querySelector<HTMLInputElement>('.line input, .line textarea'); i?.focus(); return !!i }
 
 /** The line of the page that comes next takes the keyboard as soon as it's there. */
 let isWanted = false

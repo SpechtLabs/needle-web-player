@@ -50,6 +50,26 @@ Every needle that's open and signed in to the same account shows up under "Play 
 
 Devices talk through `/live`, a stream that stays open, so a proxy in front must not cut off or buffer long answers. The apps look for it at the address they have for Navidrome. That works when one address leads to both, as in the section above. If they're on two addresses, enter this server's under "Other devices" in the app's settings; `NAVIDROME_URL` has to be set then, because Navidrome checks the sign-in.
 
+## Playlists from a description
+
+Describe what you want to hear, in your own words, and needle writes a playlist from the songs you have. You can play it while it's being written, change it in words ("three more", "less melodic"), and save it once you like it. Until then nothing reaches Navidrome.
+
+This needs an AI gateway that speaks Anthropic's Messages API. It's a setting of the server, and the page only offers it while the gateway answers.
+
+| Variable | |
+| --- | --- |
+| `AI_GATEWAY_URL` | The gateway's address, without `/v1`. Leave it out and the feature isn't there. |
+| `AI_MODEL` | `claude-sonnet-5-5` unless you say otherwise. Only Haiku and Sonnet are accepted. |
+| `AI_KEY_FILE` | A private key as PKCS#8 PEM, Ed25519 or P-256. needle signs its own short-lived tokens with it. |
+| `AI_KEY_ID` | The key's id, if the gateway knows several. |
+| `AI_TOKEN_ISSUER` | `needle` unless you say otherwise. |
+| `AI_TOKEN_SUBJECT` | `needle-server` unless you say otherwise. |
+| `AI_TOKEN_AUDIENCE` | The gateway's address unless you say otherwise. |
+
+The container runs as user 65532, which has to be able to read the key.
+
+The model gets what was typed, the draft, and the titles, artists, albums, years, genres and lengths in the library. It doesn't get account names, plays, hearts or ratings. Songs and artists with one star are left out before anything is sent.
+
 ## On your own machine
 
 You need [mise](https://mise.jdx.dev).

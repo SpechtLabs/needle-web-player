@@ -49,7 +49,7 @@ function mark(songs: readonly string[]) {
 interface Step { name: string; back: () => void; isQueue?: boolean }
 const steps: Step[] = []
 export const canUndo = signal(false)
-function step(name: string, back: () => void, isQueue = false) { steps.push({ name, back, isQueue }); if (steps.length > 50) steps.shift(); canUndo.value = true }
+export function step(name: string, back: () => void, isQueue = false) { steps.push({ name, back, isQueue }); if (steps.length > 50) steps.shift(); canUndo.value = true }
 /** What was done to one queue can't be taken back in another. */
 function forgetSteps() { steps.splice(0, steps.length, ...steps.filter((s) => !s.isQueue)); canUndo.value = steps.length > 0 }
 export function undo() {
@@ -118,6 +118,8 @@ export function shuffle(source: Q.Source, songs: readonly string[]) {
   change('Shuffling', Q.putShuffled(queue.value, source, songs), queue.value.current !== null)
   heard(source); begin()
 }
+/** What's on comes from a list that has changed since, or was given a place of its own. */
+export function followSource(songs: readonly string[] | null, source: Q.Source) { const q = songs ? Q.follow(queue.value, songs) : queue.value; queue.value = { ...q, source } }
 export function playNow(id: string) {
   const from = queue.value.source, was = queue.value.current
   queue.value = Q.playNow(queue.value, id); begin()
@@ -522,6 +524,8 @@ export function removeFromList(id: string, places: ReadonlySet<number>) {
 export function moveInList(id: string, places: ReadonlySet<number>, to: number) { changeList('Moving', id, (l) => ({ ...l, songs: moved(l.songs, places, to) })) }
 export function renameList(id: string, name: string) { if (name.trim()) changeList('Renaming', id, (l) => ({ ...l, name: name.trim() })) }
 
+export function setList(id: string, name: string, songs: readonly string[]) { changeList('Changing', id, (l) => ({ ...l, name, songs: [...songs] })) }
+
 const goneUntil = new Map<string, number>()
 /** The server hears of it a little later, so that it can be taken back. */
 export function deleteList(id: string) {
@@ -702,4 +706,4 @@ export async function leave() {
 
 export const albumSource = (a: Album): Q.Source => ({ kind: 'album', id: a.id, title: a.name })
 export const listSource = (l: List): Q.Source => ({ kind: 'playlist', id: l.id, title: l.name })
-export function openSource(s: Q.Source) { if (s.kind === 'songs') open(s.id === 'favorites' ? 'favorites' : s.id === 'picks' ? 'home' : 'songs'); else open(s.kind, s.id) }
+export function openSource(s: Q.Source) { if (s.kind === 'songs') open(s.id === 'favorites' ? 'favorites' : s.id === 'picks' ? 'home' : s.id === 'draft' ? 'describe' : 'songs'); else open(s.kind, s.id) }

@@ -1,4 +1,5 @@
 // The calls this page makes. Somebody else adds who's asking, so no token ever stands in an address here.
+import { signal } from '@preact/signals'
 import type { Album, Song } from './library.ts'
 import { md5 } from './md5.ts'
 import { complete, goStraight, isStraight, rest } from './rest.ts'
@@ -37,10 +38,14 @@ async function call<T>(name: string, params: Params = {}, write = false): Promis
 
 // MARK: session
 
+/** The server has an AI gateway that works right now. Without one, nothing about describing playlists shows. */
+export const canCompose = signal(false)
+
 export async function whoAmI(): Promise<string | null> {
   const r = await fetch('session')
   if (!r.ok) throw new ApiError('offline', "The server can't be reached.")
-  const a: { user?: string; straight?: boolean } = await r.json()
+  const a: { user?: string; straight?: boolean; compose?: boolean } = await r.json()
+  canCompose.value = a.compose === true
   goStraight(a.straight === true)
   return a.user || null
 }
