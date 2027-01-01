@@ -135,7 +135,7 @@ func (a devices) sweep(patience time.Duration) {
 // MARK: handlers
 
 func (h *handler) liveStream(w http.ResponseWriter, r *http.Request) {
-	user, ok := h.liveUser(w, r)
+	user, _, ok := h.liveUser(w, r)
 	if !ok {
 		return
 	}
@@ -214,7 +214,7 @@ func (h *handler) liveStream(w http.ResponseWriter, r *http.Request) {
 
 // liveSay takes everything a device says: what it plays, whom it follows, and what another one should do.
 func (h *handler) liveSay(w http.ResponseWriter, r *http.Request) {
-	user, ok := h.liveUser(w, r)
+	user, _, ok := h.liveUser(w, r)
 	if !ok {
 		return
 	}
@@ -278,32 +278,32 @@ func clip(s string, n int) string {
 // MARK: whose device it is
 
 // liveUser says whose device is asking. The proxy in front knows, or else Navidrome does: a name in a cookie or a
-// header proves nothing by itself, so it's asked whether the token fits.
-func (h *handler) liveUser(w http.ResponseWriter, r *http.Request) (string, bool) {
+// header proves nothing by itself, so it's asked whether the token fits. The second answer is the name as it's written.
+func (h *handler) liveUser(w http.ResponseWriter, r *http.Request) (user, name string, ok bool) {
 	// Another site could open a stream with what the proxy or the browser adds by itself.
 	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
 		refuse(w, http.StatusForbidden, "not from this page")
-		return "", false
+		return "", "", false
 	}
 	if h.userHeader != "" {
 		if u := r.Header.Get(h.userHeader); u != "" {
-			return strings.ToLower(u), true
+			return small(u), u, true
 		}
 	}
 	s, ok := readSession(r)
 	if !ok || h.upstream == nil {
 		refuse(w, http.StatusUnauthorized, "not signed in")
-		return "", false
+		return "", "", false
 	}
 	switch known, err := h.known.check(r.Context(), s, h.fits); {
 	case err != nil:
 		h.unreachable(w, "ping", err)
-		return "", false
+		return "", "", false
 	case !known:
 		refuse(w, http.StatusUnauthorized, "not signed in")
-		return "", false
+		return "", "", false
 	}
-	return strings.ToLower(s.User), true
+	return small(s.User), s.User, true
 }
 
 func (h *handler) fits(ctx context.Context, s session) (bool, error) {

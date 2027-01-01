@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname } from 'node:path'
 import { startMock, type Mock } from '../mock/mock.ts'
 import { startGateway, type Gateway } from '../mock/gateway.ts'
+import { startPlugin } from '../mock/plugin.ts'
 import { buildPage } from './build.ts'
 
 const root = dirname(import.meta.dirname)
@@ -16,16 +17,17 @@ function settingsOf(g: Gateway) {
   writeFileSync(file, generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 })
   return { AI_GATEWAY_URL: g.url, AI_KEY_FILE: file }
 }
-export interface Demo { url: string; mock: Mock; gateway: Gateway | null; log: () => string; stop: () => Promise<void> }
+export interface Demo { url: string; folder: string; mock: Mock; gateway: Gateway | null; log: () => string; stop: () => Promise<void> }
 export async function startDemo({ port = 4598, mockPort = 4599, extra = 0, playlists = true, build = true, show = false, speed = null as number | null } = {}): Promise<Demo> {
   if (build) { await buildPage(); execFileSync('mise', ['exec', '--', 'go', 'build', '-trimpath', '-ldflags=-s -w', '-o', 'bin/needle-web-player', './server'], { cwd: root, stdio: 'inherit' }) }
-  const mock = await startMock({ port: mockPort, extra, playlists }), gateway = speed === null ? null : await startGateway({ speed }), url = `http://127.0.0.1:${port}`
-  const server = spawn(`${root}/bin/needle-web-player`, { env: { NAVIDROME_URL: mock.url, LISTEN: `127.0.0.1:${port}`, ...(gateway ? settingsOf(gateway) : {}) }, stdio: ['ignore', 'pipe', 'inherit'] })
+  const mock = await startMock({ port: mockPort, extra, playlists }), gateway = speed === null ? null : await startGateway({ speed }), url = `http://127.0.0.1:${port}`, folder = mkdtempSync(`${tmpdir()}/needle-shares-`)
+  const server = spawn(`${root}/bin/needle-web-player`, { env: { SHARE_DIR: folder, NAVIDROME_URL: mock.url, LISTEN: `127.0.0.1:${port}`, ...(gateway ? settingsOf(gateway) : {}) }, stdio: ['ignore', 'pipe', 'inherit'] })
   let log = ''
   server.stdout.on('data', (d) => { log += d; if (show) process.stdout.write(d) })
   for (let i = 0; ; i++) { try { if ((await fetch(`${url}/healthz`)).ok) break } catch { if (i > 50) throw new Error('the server does not start') } await new Promise((r) => setTimeout(r, 100)) }
   // The mock may have been swapped for another one meanwhile.
-  const demo: Demo = { url, mock, gateway, log: () => log, stop: async () => { server.kill(); await gateway?.close(); await demo.mock.close() } }
+  const demo: Demo = { url, folder, mock, gateway, log: () => log, stop: async () => { plugin.stop(); server.kill(); await gateway?.close(); await demo.mock.close() } }
+  const plugin = await startPlugin(url, folder, () => demo.mock)
   return demo
 }
 

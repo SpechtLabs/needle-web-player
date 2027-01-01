@@ -33,6 +33,10 @@ run = "mise exec -- npm ci"
 description = "Build the page and the server with the page inside"
 run = ["mise exec -- node scripts/build.ts", "mise exec -- go build -trimpath -ldflags='-s -w' -o bin/needle-web-player ./server"]
 
+[tasks.plugin]
+description = "Build the plugin for Navidrome into plugin/dist"
+run = "mise exec -- scripts/plugin.sh"
+
 [tasks.test]
 description = "Types, unit tests of the page, tests of the server"
 depends = ["page:test", "server:test"]

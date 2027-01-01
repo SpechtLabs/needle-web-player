@@ -7,6 +7,8 @@ before:
     # The binary embeds the page.
     - npm ci --ignore-scripts
     - node scripts/build.ts
+    # Navidrome's half of sharing playlists, a download of its own.
+    - scripts/plugin.sh
 
 builds:
   - id: needle-web-player
@@ -35,6 +37,8 @@ archives:
 
 checksum:
   name_template: "checksums.txt"
+  extra_files:
+    - glob: ./plugin/dist/needle.ndp
 
 dockers_v2:
   - id: needle-web-player
@@ -84,6 +88,8 @@ docker_signs:
     artifacts: all
 
 release:
+  extra_files:
+    - glob: ./plugin/dist/needle.ndp
   github:
     owner: SpechtLabs
     name: needle-web-player

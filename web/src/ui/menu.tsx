@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals'
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import type { Song } from '../library.ts'
-import { addToList, addToQueue, artistRating, isLoved, library, lists, love, playNext, playNow, rate, rating, steer } from '../model.ts'
+import { addToList, addToQueue, artistRating, canAdd, isLoved, library, lists, love, playNext, playNow, rate, rating, steer, theirs } from '../model.ts'
 import { open } from '../route.ts'
 import { count } from '../say.ts'
 import { steerState, type Steer } from '../steer.ts'
@@ -45,7 +45,7 @@ export function steerItems(ids: readonly string[], artist: { id: string; name: s
   return [...(ids.length ? part(ids.length === 1 ? 'This song' : 'These songs', all.size === 1 ? [...all][0]! : 0, (to) => steer(ids, null, to)) : []), ...(artist ? part(artist.name, artistRating(artist.id), (to) => steer([], artist, to)) : [])]
 }
 export const listsItem = (ids: readonly string[]): Item => ({
-  label: 'Add to playlist', items: [{ label: 'New playlist', act: () => beginList(ids) }, ...lists.value.filter((l) => !l.readOnly).map((l, i) => ({ label: l.name, line: i === 0, act: () => addToList(l.id, ids) }))],
+  label: 'Add to playlist', items: [{ label: 'New playlist', act: () => beginList(ids) }, ...[...lists.value, ...theirs.value].filter(canAdd).map((l, i) => ({ label: l.name, note: l.from && `From ${l.from.owner.name}`, line: i === 0, act: () => addToList(l.id, ids) }))],
 })
 
 export function MenuLayer() {

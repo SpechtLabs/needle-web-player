@@ -108,7 +108,7 @@ func newStudio(t *testing.T) *studio {
 		t.Fatal(err)
 	}
 	g.works.Store(true)
-	s.g, s.h = g, newHandler(nil, header, g, fstest.MapFS{"index.html": {Data: []byte("page")}}, log, t.Context().Done())
+	s.g, s.h = g, newHandler(nil, header, g, nil, fstest.MapFS{"index.html": {Data: []byte("page")}}, log, t.Context().Done())
 	return s
 }
 

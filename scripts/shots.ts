@@ -13,13 +13,13 @@ const wants = (n: string) => !only.length || only.some((o) => n.includes(o))
 export const isWebKit = process.env.BROWSER === 'webkit'
 export const launch = () => (isWebKit ? webkit.launch() : chromium.launch({ executablePath: process.env.CHROMIUM, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] }))
 
-export async function visit(b: Browser, url: string, size: string, dark: boolean, more: object = {}): Promise<Page> {
+export async function visit(b: Browser, url: string, size: string, dark: boolean, more: object = {}, name = 'demo'): Promise<Page> {
   const [width, height, touch, scale] = sizes[size]!
   const c = await b.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: size === 'phone', deviceScaleFactor: scale, colorScheme: dark ? 'dark' : 'light', ...more })
   const p = await c.newPage()
   p.on('pageerror', (e) => console.error('PAGE ERROR', e.message)); p.on('console', (m) => { if (m.type() === 'error') console.error('CONSOLE', m.text()) })
   await p.goto(url)
-  await p.fill('[name=user]', 'demo'); await p.fill('[name=password]', 'demo'); await p.click('button.main')
+  await p.fill('[name=user]', name); await p.fill('[name=password]', name); await p.click('button.main')
   await p.waitForSelector('.app')
   return p
 }

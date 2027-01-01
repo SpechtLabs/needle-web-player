@@ -560,7 +560,7 @@ func (h *handler) beat(done <-chan struct{}, stop, still func()) {
 }
 
 func (h *handler) compose(w http.ResponseWriter, r *http.Request) {
-	user, ok := h.liveUser(w, r)
+	user, _, ok := h.liveUser(w, r)
 	if !ok {
 		return
 	}

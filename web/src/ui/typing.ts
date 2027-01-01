@@ -1,7 +1,7 @@
 // The line songs are typed into. There's one on every playlist, on the queue and in search, and only one at a time.
 import { computed, effect, signal } from '@preact/signals'
 import type { Song } from '../library.ts'
-import { addToList, addToQueue, library, list, message, playNext, playNow } from '../model.ts'
+import { addToList, addToQueue, canAdd, library, list, message, playNext, playNow } from '../model.ts'
 import { at, open, pageKey, showsPlayer } from '../route.ts'
 
 export type Verb = 'add' | 'next' | 'queue' | 'play'
@@ -18,7 +18,7 @@ export const forNew = signal<readonly string[]>([])
 
 export const lineOf = computed<'list' | 'queue' | 'search' | null>(() => {
   const { page, id } = at.value
-  if (page === 'playlist') { const l = list(id); return l && !l.readOnly ? 'list' : null }
+  if (page === 'playlist') { const l = list(id); return l && canAdd(l) ? 'list' : null }
   return page === 'queue' ? 'queue' : page === 'search' ? 'search' : null
 })
 /** What just happened is said where somebody types. Otherwise it's said at the foot of the page. */
