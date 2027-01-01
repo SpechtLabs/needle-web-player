@@ -64,6 +64,7 @@ function answer(q: Gateway['asked'][number]): string[] {
       ...(/nothing at all/.test(wish) ? [] : spread(hours ? 30 : Number(n?.[1] ?? 22)).map((s) => `+ ${s.n}`)),
     ]
   }
+  if (/mix it up/i.test(wish)) return ['understood: Turns the order around.', 'new', ...now.toReversed().map((n) => `+ ${n}`)]
   const named = ranked.filter((s) => wish.toLowerCase().includes(s.title.toLowerCase())).slice(0, 3)
   if (named.length) return ['understood: Adds what you named where it fits.', ...named.map((s, i) => `+ ${s.n} after ${now[Math.min(now.length - 1, 3 + i * 5)]}`)]
   const out = now.filter((_, i) => i % 5 === 2).slice(0, 4), put = spread(out.length)

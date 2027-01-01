@@ -204,16 +204,20 @@ func TestComposeKeepsToTheLength(t *testing.T) {
 	s := newStudio(t)
 	s.answers = []string{"length: 40 minutes\n+ 1\n+ 2\n", "+ 3\n+ 4\n+ 5\n+ 6\n"}
 	_, got := s.ask(nil)
-	s.expect(got, `length {"minutes":40}`, `add {"id":"id-a"}`, `add {"id":"id-b"}`, `add {"id":"id-c"}`, `add {"id":"id-d"}`, `done {}`)
+	s.expect(got, `length {"minutes":40}`, `add {"id":"id-a"}`, `add {"id":"id-b"}`, `more {}`, `add {"id":"id-c"}`, `add {"id":"id-d"}`, `done {}`)
 	raw, _ := json.Marshal(s.asked[1]["messages"])
 	if !strings.Contains(string(raw), "20 minutes long now, and 40 were asked for") {
 		t.Error("the model isn't told how long it is:", string(raw))
 	}
 	// The library has no more: no endless asking.
 	s.answers = []string{"length: 20 songs\n+ 1\n", "Sorry.\n", "+ 2\n"}
-	if _, got = s.ask(nil); len(got) != 3 || len(s.answers) != 1 {
+	if _, got = s.ask(nil); len(got) != 4 || len(s.answers) != 1 {
 		t.Error("asked on without a reason", got)
 	}
+	// One that's filled up ends where it should, even if the model says nothing about the length and goes on.
+	s.answers = []string{"+ 3\n+ 4\n+ 5\n+ 6\n"}
+	_, got = s.ask(map[string]any{"list": []string{"id-a", "id-b"}, "goesOn": true, "minutes": 40})
+	s.expect(got, `add {"id":"id-c"}`, `add {"id":"id-d"}`, `done {}`)
 }
 
 func TestComposeChangesAPlaylist(t *testing.T) {

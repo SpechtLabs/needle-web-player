@@ -36,6 +36,10 @@ type ask struct {
 	Name   string   `json:"name"`
 	List   []string `json:"list"`
 	Count  int      `json:"count"`
+	// GoesOn fills a list up that broke off or is too short, to the length that was asked for, if one was.
+	GoesOn  bool `json:"goesOn"`
+	Minutes int  `json:"minutes"`
+	Songs   int  `json:"songs"`
 	// Lists are playlists the wish speaks of.
 	Lists []struct {
 		Name  string   `json:"name"`
@@ -146,6 +150,8 @@ type draft struct {
 	seconds, count int
 	said           map[string]bool
 	changes        int
+	// fills says that the list only lacks length, so it ends when that's reached.
+	fills bool
 	// held are songs that wait, because one by the same artist came right before.
 	held []int
 }
@@ -257,7 +263,7 @@ func (d *draft) line(line string) bool {
 		if s == nil || d.in[s.same()] {
 			return true
 		}
-		if d.isFresh && m[2] == "" {
+		if (d.isFresh || d.fills) && m[2] == "" {
 			d.in[s.same()] = true
 			d.changes++
 			d.add(n)
@@ -323,16 +329,21 @@ func (d *draft) line(line string) bool {
 	return true
 }
 
-// isFull only ends a list that's written from the start. In a changed one, what's still to come may be a removal.
+// isFull only ends a list that's written from the start or filled up. In a changed one, what's still to come may be a removal.
 func (d *draft) isFull() bool {
 	n := len(d.list) + len(d.held)
 	if n >= d.limit {
 		return true
 	}
-	if !d.isFresh {
+	if !d.isFresh && !d.fills {
 		return false
 	}
 	return (d.count > 0 && n >= d.count) || (d.seconds > 0 && d.length() >= d.seconds-60)
+}
+
+// isShort says that the list is shorter than they asked for.
+func (d *draft) isShort() bool {
+	return (d.count > 0 && len(d.list) < d.count) || (d.seconds > 0 && d.length() < d.seconds*94/100)
 }
 
 // off is what the list still needs to be as long as it should be, as an instruction. Models can't add up.
@@ -366,7 +377,7 @@ A good list:
 
 Answer with these lines and nothing else, no introduction, no Markdown:
 understood: one sentence of at most 18 words that says what you're going for, addressed to nobody, in the language they wrote in
-name: a plain name of two to four words, as a person would name their own list, in that language
+name: a plain name of two to four words, as a person would name their own list, in the same language. That's the one of their sentences, never the one of the songs or the library
 length: 180 minutes
 lacks: one sentence on what they asked for that the library doesn't have
 + 12
@@ -377,12 +388,12 @@ Leave "length" out unless they said how long or how many; it's in minutes or in 
 const changeRules = `
 
 They have a list already and want it changed. Change only what they ask for and leave the rest as it is, in its order. Answer with these lines:
-understood: one short sentence on what you change
+understood: one short sentence on what you change, in the language they wrote in
 - 12
 + 845 after 77
 + 31 first
 + 90
-A minus takes a song out. A plus puts one in after the song with that number, at the start, or without either at the end. Put a new song where it fits. If they swap songs, put the new one where the old one was, before you take the old one out. Leave "name" out unless they ask for another name; then it's that name. Write "length" if they say how long it should become, and "lacks" if something they ask for is missing. Only if they want another order or something entirely different, write the line "new" and then the whole list again, each song with a plus.`
+A minus takes a song out. A plus puts one in after the song with that number, at the start, or without either at the end. Put a new song where it fits. If they swap songs, put the new one where the old one was, before you take the old one out. Leave "name" out unless they ask for another name; then it's that name. Write "length" if they say how long it should become, and "lacks" if something they ask for is missing. If they want another order or something entirely different, write the line "new" and then the whole list again, each song with a plus. "Mix it up", "shuffle" and the like ask for another order, also next to other wishes: then write "new" and the whole list in an order that is clearly another one, with those wishes in it.`
 
 const suggestRules = `You help somebody build a playlist from their own music library. Suggest up to %d songs from the library that fit the playlist so far.
 
@@ -435,6 +446,10 @@ func (g *gateway) compose(ctx context.Context, a ask, tell func(string, any)) er
 	if a.Mode == modeSuggest {
 		d.reasons, d.limit, d.isFresh = true, len(d.list)+a.Count, false
 	}
+	if a.GoesOn {
+		d.seconds, d.count = min(max(a.Minutes, 0), 24*60)*60, min(max(a.Songs, 0), d.limit)
+		d.fills = d.isShort()
+	}
 	system, messages := d.prompt(a)
 	// Little thought gives five songs in a row by one band. For a few suggestions it's enough, and for filling up.
 	effort := "medium"
@@ -454,11 +469,15 @@ func (g *gateway) compose(ctx context.Context, a ask, tell func(string, any)) er
 			return err
 		}
 		more := d.off()
+		d.fills = d.isShort()
 		if more == "" || round == maxRounds || d.changes == before {
 			return nil
 		}
 		// From here on it's about the length only, and stopping in the middle is fine when it's reached.
 		effort, think = "low", nil
+		if d.fills {
+			tell("more", struct{}{})
+		}
 		messages = append(messages, message{"assistant", strings.TrimSpace(text)}, message{"user", more + " Write only lines with a plus or a minus."})
 	}
 }

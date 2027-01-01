@@ -335,6 +335,11 @@ check('a playlist from a description, changed in words, taken back and saved', a
   assert.ok(await p.locator('.row.brought').count() >= 3, 'the new ones are marked'); const second = await titles(p); assert.notDeepEqual(second, first)
   await p.locator('.line-news').getByRole('button', { name: 'Undo' }).click(); await until('as it was', async () => JSON.stringify(await titles(p)) === JSON.stringify(first))
   // The keyboard takes back too, from the blank line.
+  // Nothing comes and nothing goes, and it's a change all the same.
+  await p.locator('.prose textarea').fill('mix it up'); await p.keyboard.press('Enter'); await news(p, 'The same songs in another order')
+  // Only the rows in sight are in the page, so it's their order that counts.
+  const turned = await titles(p), both = first.filter((t) => turned.includes(t)); assert.ok(both.length > 5); assert.deepEqual(turned.filter((t) => first.includes(t)), both.toReversed())
+  await p.locator('.line-news').getByRole('button', { name: 'Undo' }).click(); await until('in order again', async () => JSON.stringify(await titles(p)) === JSON.stringify(first))
   await p.locator('.prose textarea').fill('less loud'); await p.keyboard.press('Enter'); await news(p, '4 added'); assert.equal(await p.locator('.prose textarea').inputValue(), ''); await p.locator('.prose textarea').focus()
   await p.keyboard.press(z); await until('as it was again', async () => JSON.stringify(await titles(p)) === JSON.stringify(first))
   await p.locator('.prose textarea').fill('half a wi')
@@ -391,6 +396,44 @@ check('several drafts at once, and one that finishes elsewhere says so', async (
   await p.reload(); await p.locator('.row').first().waitFor(); assert.equal(await drafts.count(), 3, 'all of them survive')
   await p.getByRole('button', { name: /^More for/ }).first().click(); await p.getByText('Discard draft').click(); await p.waitForTimeout(150); assert.equal(await drafts.count(), 2)
   await p.keyboard.press(`${mod}+z`); await until('it is back', async () => (await drafts.count()) === 3)
+  await p.context().close()
+})
+
+check('the clock goes on while more is looked for, and the end leaves when somebody scrolls', async () => {
+  const p = await open('laptop'), line = p.locator('.line.prose')
+  await describe(p, 'for a long drive, 3 hours'); await line.getByText(/^\d+ songs? so far$/).waitFor()
+  const at = () => line.locator('.line-says').innerText(), one = await at(); await until('the clock goes on while songs arrive', async () => (await at()) !== one)
+  await line.getByText(/^\d+ songs so far · finding more for 3 h$/).waitFor()
+  await news(p, /of 3 h/); await p.mouse.move(500, 400); await p.mouse.wheel(0, 200); await p.waitForTimeout(150); assert.equal(await p.getByRole('button', { name: 'Go on' }).count(), 1, 'what is left to do stays')
+  await describe(p, 'a short one')
+  await news(p, /^Done · \d+ songs · /)
+  await p.mouse.move(500, 400); await p.mouse.wheel(0, 200); await until('it is gone', async () => !(await p.locator('.line-news').count()))
+  await p.reload(); await p.locator('.row').first().waitFor(); assert.equal(await p.locator('.line-news').count(), 0)
+  await p.context().close()
+})
+
+check('a description waits for the one before it and starts by itself', async () => {
+  const p = await open('laptop'), lists = d.mock.lists.length, marks = async () => (await p.locator('.side-draft small').allInnerTexts()).join()
+  await describe(p, 'the first, 3 hours'); await p.getByText(/songs? so far/).first().waitFor()
+  await describe(p, 'the second one'); await p.getByRole('button', { name: 'Make it next' }).waitFor({ state: 'detached' })
+  await news(p, /^Starts by itself after/); assert.equal(await marks(), 'Next,Writing')
+  await p.getByRole('button', { name: 'Take back' }).click(); await p.locator('.asking textarea').waitFor(); assert.equal(await p.locator('.asking textarea').inputValue(), 'the second one')
+  await p.getByRole('button', { name: 'Make it next' }).click(); await news(p, /^Starts by itself after/)
+  await news(p, /^Done · 22 songs/); await until('both are drafts', async () => (await marks()) === 'Draft,Draft'); assert.equal(d.mock.lists.length, lists)
+  // Right after saving, the draft for a change says nothing of it.
+  await p.getByRole('button', { name: 'Save' }).click(); await p.locator('.line-says', { hasText: 'Saved to your playlists' }).waitFor(); await p.getByRole('button', { name: 'Change in words' }).click(); await p.getByText('No changes yet').waitFor(); assert.equal(await p.locator('.line.prose', { hasText: 'Saved to your playlists' }).count(), 0)
+  await p.context().close()
+})
+
+check('two windows share their drafts, and one is saved only once', async () => {
+  const p = await open('laptop'), lists = d.mock.lists.length
+  await describe(p, 'for both'); await news(p, /^Done/)
+  const q = await p.context().newPage(); await q.goto(p.url()); await q.locator('.row').first().waitFor(); await q.getByRole('button', { name: 'Save' }).waitFor()
+  await p.getByRole('button', { name: 'Save' }).click(); await until('saved', () => d.mock.lists.length === lists + 1)
+  await q.getByRole('heading', { name: 'This draft is gone' }).waitFor(); assert.equal(await q.getByRole('button', { name: 'Save' }).count(), 0)
+  // What's being written in one says so in the other, and can't be saved halfway.
+  await go(q, '/playlists'); await describe(p, 'another, 2 hours'); await p.getByText(/songs? so far/).first().waitFor(); await q.locator('.side-draft:not(.side-new)').click(); await news(q, 'Being written in another window.'); assert.ok(await q.getByRole('button', { name: 'Save' }).isDisabled())
+  await news(p, /^Done/); await q.locator('.line-news', { hasText: 'another window' }).waitFor({ state: 'detached' }); assert.ok(await q.getByRole('button', { name: 'Save' }).isEnabled())
   await p.context().close()
 })
 
