@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.15](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.14...v0.1.15) (2027-01-01)
+
+
+### Bug Fixes
+
+* set what plays apart from a dark page with a coloured border ([#42](https://github.com/SpechtLabs/needle-web-player/issues/42)) ([fe9b173](https://github.com/SpechtLabs/needle-web-player/commit/fe9b17392dc85e1369f05b471d48dfb9a4e96f9c))
+
 ## [0.1.14](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.13...v0.1.14) (2027-01-01)
 
 
