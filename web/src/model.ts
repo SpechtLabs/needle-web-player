@@ -224,7 +224,6 @@ export function control(d: Live.Device) {
   })
   asked = 0; Live.follow(d.id)
   if (takes) putOnThere(true)
-  say(takes ? `Plays ${Live.where(d)} now` : `Controlling ${d.name}`)
 }
 /** Back to this page. The other device plays on. */
 export function controlHere(silent = false) {
