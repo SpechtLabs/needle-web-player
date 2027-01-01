@@ -72,6 +72,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    # The browser checks don't depend on each other, and one after the other they take minutes.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -86,12 +91,15 @@ jobs:
         run: mise run setup
 
       - name: Check types and run the unit tests
+        if: matrix.part == 1
         run: mise run page:test
 
       - name: Install Chromium and what it needs
         run: mise exec -- npx --no-install playwright install --with-deps --only-shell chromium
 
       - name: Drive the player in Chromium
+        env:
+          PART: ${{ matrix.part }}/4
         run: mise run check
 
   # Builds the image from source and starts it the way it's meant to run. This
