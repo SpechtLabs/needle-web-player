@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.11](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.10...v0.1.11) (2027-01-01)
+
+
+### Features
+
+* start the playlists page with what was played last and favorites ([#34](https://github.com/SpechtLabs/needle-web-player/issues/34)) ([738b071](https://github.com/SpechtLabs/needle-web-player/commit/738b071bda88d6f62d5a4a9a2f79cb56d898d34a))
+
 ## [0.1.10](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.9...v0.1.10) (2027-01-01)
 
 
