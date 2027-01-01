@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.6](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.5...v0.1.6) (2027-01-01)
+
+
+### Features
+
+* let a description wait its turn, and say more while a playlist is written ([#23](https://github.com/SpechtLabs/needle-web-player/issues/23)) ([a4477e2](https://github.com/SpechtLabs/needle-web-player/commit/a4477e2b4cd6f9a0261cdb64024602f12c3d1274))
+
 ## [0.1.5](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.4...v0.1.5) (2027-01-01)
 
 
