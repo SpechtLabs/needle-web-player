@@ -202,7 +202,7 @@ export function PlaylistPage({ id }: { id: string }) {
   const source = M.listSource(l), covers = coversOf(l.songs, 4), place = (p: ReadonlySet<number>) => new Set([...p].map((i) => rows[i]!.key))
   // The place it was put on from, unless the playlist was changed since.
   const c = M.isOn('playlist', id) ? M.queue.value.current! : null, now = !c || c.added ? -1 : l.songs[c.order] === c.song ? c.order : l.songs.indexOf(c.song)
-  const to = (i: number) => rows[i]?.key ?? l.songs.length, can = !l.readOnly, adds = M.canAdd(l), by = M.addedBy(l), line = sharedLine(l)
+  const to = (i: number) => rows[i]?.key ?? l.songs.length, can = !l.readOnly, adds = M.canAdd(l), who = M.addedBy(l), by = new Set(who?.map((p) => p?.user)).size > 1 ? who : null, line = sharedLine(l)
   return <div class="writing" ref={page}>
     <Scroll>
       <SleeveHead title={l.name} by={sentence(l.comment)} shared={line} meta={sum(M.songsOf(l)) + (l.readOnly && !l.from ? " · Can't be changed here" : '')} cover={covers[0] ?? ''} art={<Mosaic songs={l.songs} name={l.name} />} more={(e) => showMenu(l.name, listItems(l), e)} share={(l.from || M.canShare(l)) && <IconButton icon="people" label={l.from ? `Shared by ${l.from.owner.name}` : M.sharedWith(l.id).length ? 'Sharing' : 'Share'} class="round" onClick={() => openShare(l.id)} />}
@@ -212,7 +212,7 @@ export function PlaylistPage({ id }: { id: string }) {
       <div class="body">
         {!rows.length && <Note>Empty. Songs you add stand here, in the order you add them.</Note>}
         <SongList rows={rows} label={`Songs in ${l.name}`} numbers="place" albums onOpen={(i) => M.put(source, l.songs, rows[i]!.key)} nowKey={now}
-          {...(by ? { by: (r: Row) => by[r.key], isNew: (r: Row) => news.current.places.has(`${r.key} ${r.song.id}`) } : {})}
+          {...(by ? { by: (r: Row) => by[r.key] } : {})} {...(who ? { isNew: (r: Row) => news.current.places.has(`${r.key} ${r.song.id}`) } : {})}
           {...(l.from?.by.some((_, i) => M.isMineIn(l, i)) ? { remove: (p: ReadonlySet<number>) => M.removeFromList(id, place(p)) } : {})}
           {...(can ? { remove: (p: ReadonlySet<number>) => M.removeFromList(id, place(p)), move: (p: ReadonlySet<number>, i: number) => M.moveInList(id, place(p), to(i)) } : {})}
           zone={{ id: `list ${id}`, takes: (d) => can || (adds && d.from !== `list ${id}`), drop: (d, i) => (d.from === `list ${id}` ? M.moveInList(id, new Set(d.keys), to(i)) : M.addToList(id, d.songs, to(i))) }} />
