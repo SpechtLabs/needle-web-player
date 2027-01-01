@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.5](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.4...v0.1.5) (2027-01-01)
+
+
+### Features
+
+* keep several drafts, say what went wrong in sight, and mix artists better ([#21](https://github.com/SpechtLabs/needle-web-player/issues/21)) ([5a6158a](https://github.com/SpechtLabs/needle-web-player/commit/5a6158a9492c106dda7dfcccaea1b6b78e92f9f9))
+
 ## [0.1.4](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.3...v0.1.4) (2027-01-01)
 
 
