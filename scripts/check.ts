@@ -14,7 +14,7 @@ const only = process.argv[2], [part, parts] = (process.env.PART ?? '1/1').split(
 const checks: [string, () => Promise<void>][] = []
 const check = (name: string, f: () => Promise<void>) => { if (!only || name.includes(only)) checks.push([name, f]) }
 
-let d = await startDemo({ port, mockPort: port + 1, build: !process.env.BUILT })
+let d = await startDemo({ port, mockPort: port + 1, build: !process.env.BUILT, speed: 0.1 })
 const b = await launch().catch(async (e) => { await d.stop(); throw e })
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 const until = async (what: string, f: () => boolean | Promise<boolean>, ms = 6000) => { const t = Date.now(); while (!(await f())) { if (Date.now() - t > ms) throw new Error(`never: ${what}`); await new Promise((r) => setTimeout(r, 40)) } }
@@ -313,20 +313,76 @@ check('a touch adds, a long press drags, and a swipe scrolls', async () => {
   await p.context().close()
 })
 
+const describe = async (p: Page, words: string) => { await go(p, '/describe'); await p.locator('.asking textarea').fill(words); await p.keyboard.press('Enter') }
+const written = (p: Page) => p.locator('.prose:not(.busy) textarea').waitFor()
+
+check('a playlist from a description, changed in words, taken back and saved', async () => {
+  const p = await open('laptop'), lists = d.mock.lists.length
+  await p.keyboard.press('d'); await p.getByRole('heading', { name: 'Describe a playlist' }).waitFor()
+  await p.keyboard.type('a slow sunday'); await p.keyboard.press('Shift+Enter'); await p.keyboard.type('with tea')
+  await p.reload(); await p.locator('.asking textarea').waitFor(); assert.equal(await p.locator('.asking textarea').inputValue(), 'a slow sunday\nwith tea', 'typed words survive')
+  await p.keyboard.press('Enter'); await p.locator('.row').nth(2).waitFor()
+  // It plays from the first songs on, and the rest follows while it's being written.
+  await p.getByRole('button', { name: 'Play', exact: true }).first().click(); await written(p)
+  const first = await titles(p); await p.getByText(/^22 songs/).first().waitFor(); await p.getByRole('heading', { name: 'Slow Afternoon', exact: true }).waitFor()
+  await until('the queue has all of it', async () => { const q = await queue(p); return !!q.now && q.rest.length === 21 })
+  assert.equal(d.mock.lists.length, lists, 'nothing is saved yet')
+  await p.locator('.prose textarea').fill('less loud'); await p.keyboard.press('Enter'); await p.locator('.line-says', { hasText: '4 added, 4 taken out' }).waitFor()
+  assert.equal(await p.locator('.row.brought').count(), 4); const second = await titles(p); assert.notDeepEqual(second, first)
+  await p.locator('.prose').getByRole('button', { name: 'Undo' }).click(); await until('as it was', async () => JSON.stringify(await titles(p)) === JSON.stringify(first))
+  await p.reload(); await p.locator('.row').first().waitFor(); assert.deepEqual(await titles(p), first, 'a draft survives')
+  await p.getByRole('button', { name: 'Save' }).click(); await until('saved', () => d.mock.lists.length === lists + 1)
+  assert.equal(d.mock.lists.at(-1)!.songs.length, 22); assert.deepEqual(d.mock.lists.at(-1)!.songs.map((s) => s.title).slice(0, first.length), first); assert.match(p.url(), /playlist/)
+  // What goes out is what's in the library, and nothing about the person.
+  const sent = JSON.stringify(d.gateway!.asked); assert.ok(!/demo|starred|playCount|rating/i.test(sent), 'nothing about the person')
+  await describe(p, 'another slow one'); await written(p); await p.keyboard.press(`${mod}+s`); await until('a second one', () => d.mock.lists.length === lists + 2)
+  assert.equal(d.mock.lists.at(-1)!.name, 'Slow Afternoon 2')
+  await p.context().close()
+})
+
+check('describing goes wrong in every way, and the words stay', async () => {
+  const p = await open('laptop'), g = d.gateway!, words = () => p.locator('.asking textarea').inputValue()
+  for (const [trouble, text] of [['budget', /budget for this is used up/], [529, /busy|can't be reached|didn't work/], [500, /can't be reached|didn't work/], [400, /didn't work|can't be reached/]] as const) {
+    g.trouble = trouble; await describe(p, `slow ${trouble}`); await p.locator('.asking .error').filter({ hasText: text }).waitFor(); assert.equal(await words(), `slow ${trouble}`); g.trouble = null
+    await go(p, '/')
+  }
+  await describe(p, 'nothing at all'); await p.locator('.asking .error').filter({ hasText: 'Nothing in your library fits that.' }).waitFor()
+  await p.locator('.asking textarea').fill('slow again'); await p.keyboard.press('Enter'); await p.getByRole('button', { name: 'Stop' }).click(); await p.locator('.asking textarea').waitFor(); assert.equal(await words(), 'slow again')
+  await p.keyboard.press('Enter'); await p.locator('.row').nth(3).waitFor(); await p.getByRole('button', { name: 'Stop' }).click(); await p.getByText(/^Stopped at \d+ songs?$/).first().waitFor()
+  const kept = await p.locator('.row').count(); g.trouble = 500; await p.locator('.prose textarea').fill('warmer'); await p.keyboard.press('Enter'); await p.locator('.under-line .error').waitFor()
+  assert.equal(await p.locator('.prose textarea').inputValue(), 'warmer'); assert.equal(await p.locator('.row').count(), kept); g.trouble = null
+  await p.context().close()
+})
+
+check('without a gateway nothing about describing shows', async () => {
+  const alone = await startDemo({ port: port + 4, mockPort: port + 5, build: false })
+  try {
+    const p = await visit(b, alone.url, 'laptop', false)
+    for (const at of ['/', '/playlists', '/new', '/settings']) { await go(p, at); assert.equal(await p.getByText(/describe/i).count(), 0, at) }
+    await go(p, '/'); await p.keyboard.press('d'); await p.waitForTimeout(150); assert.ok(!p.url().includes('describe'))
+    await p.context().close()
+  } finally { await alone.stop() }
+})
+
+const axeOn = async (p: Page, where: string) => {
+  const found = await p.evaluate(async (src) => {
+    const w = window as never as { axe?: { run(o: object): Promise<{ violations: { id: string; help: string; nodes: { html: string; failureSummary: string }[] }[] }> } }
+    if (!w.axe) (0, eval)(src)
+    return (await w.axe!.run({ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] })).violations.map((v) => `${v.id}: ${v.help} (${v.nodes.length}) ${v.nodes[0]!.html.slice(0, 160)} ${v.nodes[0]!.failureSummary.split('\n')[1] ?? ''}`)
+  }, axe)
+  for (const f of found) problems.push(`${where}: ${f}`)
+}
 check('nothing for axe to find', async () => {
   for (const [size, dark] of [['laptop', false], ['laptop', true], ['phone', false], ['phone', true], ['tablet', false]] as const) {
     const p = await visit(b, d.url, size, dark)
     await go(p, '/playlist/pl-1'); await p.locator('.body .row-main').nth(2).click()
-    for (const h of ['/', '/playlist/pl-1', '/playlist/pl-2', '/album/al-4', '/album/al-9', '/songs', '/albums', '/artists', '/artist/ar-1', '/favorites', '/library', '/playlists', '/queue', '/search', '/settings', '/new', '/playing']) {
+    await go(p, '/describe'); await p.locator('.asking').waitFor(); await axeOn(p, `${size}${dark ? ' dark' : ''} the field`)
+    for (const h of ['/', '/playlist/pl-1', '/playlist/pl-2', '/album/al-4', '/album/al-9', '/songs', '/albums', '/artists', '/artist/ar-1', '/favorites', '/library', '/playlists', '/queue', '/search', '/settings', '/new', '/describe', '/playing']) {
       await go(p, h)
       if (h === '/search') await p.locator('.line input').fill('har')
+      if (h === '/describe' && await p.locator('.asking').count()) { await p.locator('.asking textarea').fill('slow'); await p.keyboard.press('Enter'); await written(p); await p.locator('.prose textarea').fill('quieter'); await p.keyboard.press('Enter'); await p.locator('.line-says', { hasText: 'taken out' }).waitFor() }
       await p.waitForTimeout(350)
-      const found = await p.evaluate(async (src) => {
-        const w = window as never as { axe?: { run(o: object): Promise<{ violations: { id: string; help: string; nodes: { html: string; failureSummary: string }[] }[] }> } }
-        if (!w.axe) (0, eval)(src)
-        return (await w.axe!.run({ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] })).violations.map((v) => `${v.id}: ${v.help} (${v.nodes.length}) ${v.nodes[0]!.html.slice(0, 160)} ${v.nodes[0]!.failureSummary.split('\n')[1] ?? ''}`)
-      }, axe)
-      for (const f of found) { problems.push(`${size}${dark ? ' dark' : ''} ${h}: ${f}`) }
+      await axeOn(p, `${size}${dark ? ' dark' : ''} ${h}`)
     }
     await p.context().close()
   }

@@ -98,3 +98,17 @@ test('a saved queue comes back without songs that are gone', () => {
   assert.equal(line(Q.load(saved, (s) => s !== 'b')), 'xcde')
   assert.equal(Q.load(saved, () => false), Q.empty)
 })
+
+test('a list that is still being written carries the queue along', () => {
+  let q = Q.put(Q.empty, list, ['a', 'b'])
+  q = Q.follow(Q.addToQueue(q, ['x']), [...'abcd'])
+  assert.equal(line(q), 'axbcd', 'new songs come last, added ones stay first')
+  const key = q.rest[0]!.key
+  q = Q.follow(q, [...'zabec'])
+  assert.equal(line(q), 'axbec', 'what comes before the song that plays is over'); assert.equal(q.rest[0]!.key, key, 'the same row')
+  q = Q.follow(q, [...'zbec'])
+  assert.equal(q.current?.song, 'a', 'taken out while it plays, it still goes on')
+  const s = Q.follow(Q.putShuffled(Q.empty, list, [...'abcd'], () => 0), [...'abcdef'])
+  assert.deepEqual([s.current!.song, ...s.rest.map((e) => e.song)].sort(), [...'abcdef'], 'shuffled, nothing twice and nothing missing')
+  assert.equal(s.shuffled, true)
+})

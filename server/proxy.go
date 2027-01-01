@@ -78,12 +78,15 @@ type handler struct {
 	log        *slog.Logger
 	live       *live
 	known      signIns
+	// gateway is nil if this server has none.
+	gateway *gateway
+	writing writing
 	// ending is closed when the server stops, because a stream never ends by itself.
 	ending <-chan struct{}
 }
 
-func newHandler(upstream *url.URL, userHeader string, files fs.FS, log *slog.Logger, ending <-chan struct{}) http.Handler {
-	h := &handler{upstream: upstream, userHeader: userHeader, log: log, live: newLive(), ending: ending, client: &http.Client{
+func newHandler(upstream *url.URL, userHeader string, ai *gateway, files fs.FS, log *slog.Logger, ending <-chan struct{}) http.Handler {
+	h := &handler{upstream: upstream, userHeader: userHeader, log: log, live: newLive(), gateway: ai, ending: ending, client: &http.Client{
 		Transport: &http.Transport{
 			DialContext: (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
 			// The page's own Accept-Encoding goes through, so nothing is unpacked and packed again here.
@@ -109,6 +112,7 @@ func newHandler(upstream *url.URL, userHeader string, files fs.FS, log *slog.Log
 	}
 	mux.HandleFunc("GET /live", h.liveStream)
 	mux.HandleFunc("POST /live", h.liveSay)
+	mux.HandleFunc("POST /compose", h.compose)
 	mux.Handle("/", newStatic(files))
 	return h.logged(guarded(mux))
 }
@@ -173,11 +177,11 @@ func (s session) valid() bool {
 
 func readSession(r *http.Request) (session, bool) {
 	var s session
-	// The apps have no cookies. They send the same thing in a header, and only to /live.
+	// The apps have no cookies. They send the same thing in a header, and only to /live and /compose.
 	value := strings.TrimPrefix(r.Header.Get("Authorization"), "Needle ")
 	if c, err := r.Cookie(cookieName); err == nil {
 		value = c.Value
-	} else if r.URL.Path != "/live" {
+	} else if r.URL.Path != "/live" && r.URL.Path != "/compose" {
 		return s, false
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(value)
@@ -197,11 +201,11 @@ func cookie(r *http.Request, value string, age int) *http.Cookie {
 func (h *handler) whoAmI(w http.ResponseWriter, r *http.Request) {
 	// Nobody is an answer too.
 	if h.userHeader != "" {
-		answer(w, map[string]any{"user": r.Header.Get(h.userHeader), "straight": true})
+		answer(w, map[string]any{"user": r.Header.Get(h.userHeader), "straight": true, "compose": h.gateway.isOn()})
 		return
 	}
 	s, _ := readSession(r)
-	answer(w, map[string]string{"user": s.User})
+	answer(w, map[string]any{"user": s.User, "compose": h.gateway.isOn()})
 }
 
 // misrouted answers calls that the proxy in front should have sent to Navidrome.

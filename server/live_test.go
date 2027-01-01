@@ -259,7 +259,7 @@ func TestLiveAsksNavidrome(t *testing.T) {
 
 // With a name from the proxy, nothing in the cookie counts.
 func TestTheProxysNameWins(t *testing.T) {
-	h := newHandler(nil, header, fstest.MapFS{"index.html": {Data: []byte("page")}}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	h := newHandler(nil, header, nil, fstest.MapFS{"index.html": {Data: []byte("page")}}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	r := signedIn(post("/live?device=television", "{}"))
 	r.Header.Set("X-Needle", "1")
 	w := httptest.NewRecorder()

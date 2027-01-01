@@ -4,6 +4,7 @@ import { at, href, openPlayer, pageKey, showsPlayer, type Page } from '../route.
 import { count } from '../say.ts'
 import { signIn } from '../api.ts'
 import { isStraight } from '../rest.ts'
+import { Describe, SideDraft } from './describe.tsx'
 import { DragLayer, zone } from './drag.tsx'
 import { Bars, Icon, type IconName } from './icons.tsx'
 import { hitsBeside, Results } from './line.tsx'
@@ -21,6 +22,7 @@ function Current() {
     case 'playlists': return <P.Playlists />
     case 'playlist': return <P.PlaylistPage id={id} />
     case 'new': return <P.NewList />
+    case 'describe': return <Describe />
     case 'songs': return <P.Songs />
     case 'albums': return <P.Albums />
     case 'album': return <P.AlbumPage id={id} />
@@ -44,6 +46,7 @@ function Sidebar() {
       <h2><a href={href('playlists')} aria-current={on('playlists')}>Playlists</a></h2>
       {M.lists.value.map((l) => <SideList key={l.id} list={l} now={on('playlist', l.id)} />)}
       <button type="button" class="side-new" onClick={() => beginList()} aria-current={on('new')}><Icon name="plus" /><span>New playlist</span></button>
+      <SideDraft on={on('describe')} />
     </div>
     <Standing />
     <a href={href('settings')} aria-current={on('settings')}><Icon name="settings" /><span>Settings</span></a>

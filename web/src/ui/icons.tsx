@@ -35,6 +35,7 @@ const shapes = {
   phone: <g {...line}><rect x="7" y="3.5" width="10" height="17" rx="2.2" /><path d="M11 17.5h2" /></g>,
   pad: <g {...line}><rect x="5" y="3.5" width="14" height="17" rx="2" /><path d="M10.5 17.5h3" /></g>,
   computer: <g {...line}><rect x="5" y="5" width="14" height="10" rx="1.5" /><path d="M2.5 18.5h19" /></g>,
+  write: <path {...line} d="M4.5 19.5 6 15 16.2 4.8a1.9 1.9 0 0 1 2.7 0l.3.3a1.9 1.9 0 0 1 0 2.7L9 18z" />,
   check: <path {...line} d="m5 12.5 4.5 4.5L19 7.5" />,
 } satisfies Record<string, JSX.Element>
 export type IconName = keyof typeof shapes

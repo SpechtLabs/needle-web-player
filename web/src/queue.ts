@@ -107,6 +107,19 @@ export function startOver(q: Queue): Queue {
   return { ...q, played: [], current: all[0]!, rest: all.slice(1) }
 }
 
+/** What was put on has changed meanwhile, as a playlist that's still being written does. The song that plays goes on. */
+export function follow(q: Queue, songs: readonly string[], random = Math.random): Queue {
+  const at = (e: Entry | null) => (e && !e.added ? songs.indexOf(e.song) : -1)
+  const here = at(q.current) >= 0 ? at(q.current) : Math.max(-1, ...q.played.map(at))
+  const was = new Map(q.rest.map((e) => [e.song, e])), done = new Set([...q.played, ...(q.current ? [q.current] : [])].filter((e) => !e.added).map((e) => e.song))
+  const all = songs.flatMap((s, i) => ((q.shuffled ? done.has(s) : i <= here) ? [] : [{ ...(was.get(s) ?? entry(s, false)), order: i }]))
+  if (!q.shuffled) return { ...q, rest: all }
+  // What was shuffled stays in its order, and what's new comes in anywhere.
+  const now = new Map(all.map((e) => [e.key, e])), rest = q.rest.flatMap((e) => now.get(e.key) ?? [])
+  for (const e of all) if (!was.has(e.song)) rest.splice(Math.floor(random() * (rest.length + 1)), 0, e)
+  return { ...q, rest }
+}
+
 /** Takes back a change to what comes next. The song that plays by now goes on, and what was played since doesn't return. */
 export function bringBack(q: Queue, old: Queue): Queue {
   if (!q.current) return old
