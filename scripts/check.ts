@@ -335,6 +335,11 @@ check('a playlist from a description, changed in words, taken back and saved', a
   assert.ok(await p.locator('.row.brought').count() >= 3, 'the new ones are marked'); const second = await titles(p); assert.notDeepEqual(second, first)
   await p.locator('.line-news').getByRole('button', { name: 'Undo' }).click(); await until('as it was', async () => JSON.stringify(await titles(p)) === JSON.stringify(first))
   // The keyboard takes back too, from the blank line.
+  // Nothing comes and nothing goes, and it's a change all the same.
+  await p.locator('.prose textarea').fill('mix it up'); await p.keyboard.press('Enter'); await news(p, 'The same songs in another order')
+  // Only the rows in sight are in the page, so it's their order that counts.
+  const turned = await titles(p), both = first.filter((t) => turned.includes(t)); assert.ok(both.length > 5); assert.deepEqual(turned.filter((t) => first.includes(t)), both.toReversed())
+  await p.locator('.line-news').getByRole('button', { name: 'Undo' }).click(); await until('in order again', async () => JSON.stringify(await titles(p)) === JSON.stringify(first))
   await p.locator('.prose textarea').fill('less loud'); await p.keyboard.press('Enter'); await news(p, '4 added'); assert.equal(await p.locator('.prose textarea').inputValue(), ''); await p.locator('.prose textarea').focus()
   await p.keyboard.press(z); await until('as it was again', async () => JSON.stringify(await titles(p)) === JSON.stringify(first))
   await p.locator('.prose textarea').fill('half a wi')

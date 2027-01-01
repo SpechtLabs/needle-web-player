@@ -366,7 +366,7 @@ A good list:
 
 Answer with these lines and nothing else, no introduction, no Markdown:
 understood: one sentence of at most 18 words that says what you're going for, addressed to nobody, in the language they wrote in
-name: a plain name of two to four words, as a person would name their own list, in that language
+name: a plain name of two to four words, as a person would name their own list, in the same language. That's the one of their sentences, never the one of the songs or the library
 length: 180 minutes
 lacks: one sentence on what they asked for that the library doesn't have
 + 12
@@ -377,12 +377,12 @@ Leave "length" out unless they said how long or how many; it's in minutes or in 
 const changeRules = `
 
 They have a list already and want it changed. Change only what they ask for and leave the rest as it is, in its order. Answer with these lines:
-understood: one short sentence on what you change
+understood: one short sentence on what you change, in the language they wrote in
 - 12
 + 845 after 77
 + 31 first
 + 90
-A minus takes a song out. A plus puts one in after the song with that number, at the start, or without either at the end. Put a new song where it fits. If they swap songs, put the new one where the old one was, before you take the old one out. Leave "name" out unless they ask for another name; then it's that name. Write "length" if they say how long it should become, and "lacks" if something they ask for is missing. Only if they want another order or something entirely different, write the line "new" and then the whole list again, each song with a plus.`
+A minus takes a song out. A plus puts one in after the song with that number, at the start, or without either at the end. Put a new song where it fits. If they swap songs, put the new one where the old one was, before you take the old one out. Leave "name" out unless they ask for another name; then it's that name. Write "length" if they say how long it should become, and "lacks" if something they ask for is missing. If they want another order or something entirely different, write the line "new" and then the whole list again, each song with a plus. "Mix it up", "shuffle" and the like ask for another order, also next to other wishes: then write "new" and the whole list in an order that is clearly another one, with those wishes in it.`
 
 const suggestRules = `You help somebody build a playlist from their own music library. Suggest up to %d songs from the library that fit the playlist so far.
 

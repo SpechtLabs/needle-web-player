@@ -10,7 +10,7 @@ import { count, sum } from './say.ts'
 import { recall, remember } from './store.ts'
 
 /** One thing somebody asked for, and what came of it. `understood` and `lacks` are the model's words about a change. */
-export interface Turn { wish: string; added: string[]; gone: string[]; isStopped?: boolean; understood?: string; lacks?: string }
+export interface Turn { wish: string; added: string[]; gone: string[]; isStopped?: boolean; understood?: string; lacks?: string; isMoved?: boolean }
 /** `cut` is a page that was closed or loaded again in the middle. */
 export type Kind = 'offline' | 'away' | 'budget' | 'busy' | 'refused' | 'large' | 'failed' | 'slow' | 'nothing' | 'cut'
 /** `did` says whether songs came or went before it. Then they're kept, and it can go on from there. */
@@ -191,12 +191,13 @@ async function ask(text: string, was: Draft | undefined, from: Draft, goesOn: bo
     phase.value = 'idle'; writing.value = ''
     const now = find(id)
     if (!now) return
-    const t = now.turns.at(-1)!, n = now.songs.length, came = size(t) !== began, did = came || (goesOn && began > 0), lacks = isFirst ? now.lacks : t.lacks, isStopped = stopped.aborted && !me.isSlow
+    const t = now.turns.at(-1)!, n = now.songs.length, isMoved = !isFirst && otherOrder(was?.songs ?? [], now.songs), came = size(t) !== began || isMoved, did = came || (goesOn && began > 0), lacks = isFirst ? now.lacks : t.lacks, isStopped = stopped.aborted && !me.isSlow
     if (!isStopped && !failed && !came && !goesOn) failed = 'nothing'
     const wrong: Trouble | undefined = failed ? { kind: failed, wish: text, lacks, did } : undefined
     if (did) {
       edit(id, (x) => ({ ...x, isOpen: false, trouble: wrong }))
       if (isStopped) turn((x) => ({ ...x, isStopped: true }))
+      if (isMoved) turn((x) => ({ ...x, isMoved }))
       heard.value = isStopped ? `Stopped at ${count(n, 'song')}.` : failed ? '' : isFirst ? `Done. ${sum(M.songsOf(now))}. ${lacks ?? ''}` : `${t.understood ?? ''} ${said(t)}. ${lacks ?? ''}`
       if (was) M.step(goesOn ? 'Going on' : 'The change', () => restore(was))
       if (isNew) wish.value = ''
@@ -216,8 +217,13 @@ async function ask(text: string, was: Draft | undefined, from: Draft, goesOn: bo
   })
   if (failed === 'away') void askAgain()
 }
-/** "4 added, 6 taken out" */
-export const said = (t: Turn) => [t.added.length ? `${t.added.length}\u00a0added` : '', t.gone.length ? `${t.gone.length}\u00a0taken\u00a0out` : ''].filter(Boolean).join(', ')
+/** The songs in both stand in another order. */
+function otherOrder(a: string[], b: string[]): boolean {
+  const inA = new Set(a), inB = new Set(b), left = a.filter((s) => inB.has(s)), right = b.filter((s) => inA.has(s))
+  return left.some((s, i) => s !== right[i])
+}
+/** "4 added, 6 taken out, in another order" */
+export const said = (t: Turn) => !t.added.length && !t.gone.length && t.isMoved ? 'The same songs in another order' : [t.added.length ? `${t.added.length}\u00a0added` : '', t.gone.length ? `${t.gone.length}\u00a0taken\u00a0out` : '', t.isMoved ? 'in another order' : ''].filter(Boolean).join(', ')
 /** Ends it where it is. What has arrived stays. */
 export function stop() { run?.stop.abort() }
 
