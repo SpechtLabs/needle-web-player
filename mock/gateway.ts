@@ -2,7 +2,7 @@
 // It only knows words: whatever a wish has in common with titles, albums and genres, and the rest by chance.
 import { createServer, type Server } from 'node:http'
 
-export interface Gateway { server: Server; url: string; asked: { system: { text: string }[]; messages: { role: string; content: string }[] }[]; /** What it answers instead: a status, or "budget". */ trouble: number | 'budget' | null; close(): Promise<void> }
+export interface Gateway { server: Server; url: string; asked: { system: { text: string }[]; messages: { role: string; content: string }[] }[]; /** What it answers instead: a status, or "budget". */ trouble: number | 'budget' | null; /** The connection breaks after so many lines. */ breaks: number; close(): Promise<void> }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const words = (s: string) => s.toLowerCase().match(/\p{L}{3,}/gu) ?? []
@@ -10,7 +10,7 @@ const words = (s: string) => s.toLowerCase().match(/\p{L}{3,}/gu) ?? []
 /** `speed` 0 answers at once. */
 export async function startGateway({ port = 0, speed = 1 } = {}): Promise<Gateway> {
   const asked: Gateway['asked'] = []
-  const g: Gateway = { server: null as never, url: '', asked, trouble: null, close: async () => { g.server.closeAllConnections(); g.server.close() } }
+  const g: Gateway = { server: null as never, url: '', asked, trouble: null, breaks: 0, close: async () => { g.server.closeAllConnections(); g.server.close() } }
   g.server = createServer(async (req, res) => {
     if (!/^Bearer ey/.test(req.headers.authorization ?? '')) { res.statusCode = 401; return res.end() }
     if (g.trouble) { if (g.trouble === 'budget') res.setHeader('X-Should-Retry', 'false'); res.statusCode = g.trouble === 'budget' ? 429 : g.trouble; return res.end('{}') }
@@ -21,9 +21,11 @@ export async function startGateway({ port = 0, speed = 1 } = {}): Promise<Gatewa
     res.setHeader('Content-Type', 'text/event-stream')
     const say = (e: object) => res.write(`event: x\ndata: ${JSON.stringify(e)}\n\n`)
     say({ type: 'message_start', message: { usage: { input_tokens: Math.round(b.length / 4) } } })
-    await sleep(3500 * speed)
+    await sleep(1500 * speed); say({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } }); await sleep(3500 * speed)
+    let n = 0
     for (const line of answer(q)) {
       if (res.destroyed) return
+      if (g.breaks && ++n > g.breaks) { g.breaks = 0; await sleep(80); res.destroy(); return }
       for (const text of [line.slice(0, 4), line.slice(4) + '\n']) say({ type: 'content_block_delta', delta: { type: 'text_delta', text } })
       await sleep(/^[+-]/.test(line) ? 130 * speed : 260 * speed)
     }
@@ -51,6 +53,8 @@ function answer(q: Gateway['asked'][number]): string[] {
   // Nobody twice in a row.
   const spread = (n: number) => { const out: Known[] = [], rest = [...ranked]; while (out.length < n && rest.length) { const i = Math.max(0, rest.findIndex((s) => s.artist !== out.at(-1)?.artist)); out.push(...rest.splice(i, 1)) } return out }
   if (q.messages.length > 1) return spread(20).map((s) => `+ ${s.n}`)
+  // Goes on with one that broke off. It stops by itself when the server has heard enough.
+  if (wish.startsWith('This broke off')) { const h = /(\d+)\s*(?:h\b|hours?)/i.exec(wish); return [...(h ? [`length: ${Number(h[1]) * 60} minutes`] : []), ...spread(h ? 20 : Math.max(4, 22 - now.length)).map((s) => `+ ${s.n}`)] }
   if (!now.length || before.startsWith('Their playlist')) {
     const hours = /(\d+)\s*(?:h\b|hours?|stunden?)/i.exec(wish), n = /(\d+)\s*songs?/i.exec(wish)
     return [

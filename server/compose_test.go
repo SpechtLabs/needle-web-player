@@ -20,6 +20,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -103,6 +104,45 @@ func newStudio(t *testing.T) *studio {
 	return s
 }
 
+func TestComposeKeepsArtistsApart(t *testing.T) {
+	s := newStudio(t)
+	names := []string{"a1", "a2", "a3", "a4", "b1", "b2", "c1"}
+	songs := make([]map[string]any, 0, len(names))
+	for _, c := range names {
+		songs = append(songs, map[string]any{"id": c, "title": c, "artist": c[:1], "seconds": 200})
+	}
+	order := func(answer string) string {
+		s.answers = []string{answer}
+		_, got := s.ask(map[string]any{"albums": []map[string]any{{"name": "Mix", "artist": "Many", "songs": songs}}})
+		var list []string
+		for _, e := range got {
+			raw, ok := strings.CutPrefix(e, "add ")
+			if !ok {
+				continue
+			}
+			var a struct{ ID, After string }
+			_ = json.Unmarshal([]byte(raw), &a)
+			at := len(list)
+			if a.After != "" {
+				at = slices.Index(list, a.After) + 1
+			}
+			list = slices.Insert(list, at, a.ID)
+		}
+		return strings.Join(list, " ")
+	}
+	for answer, want := range map[string]string{
+		"+ 1\n+ 2\n+ 5\n+ 3\n+ 7\n":      "a1 b1 a2 c1 a3",
+		"+ 5\n+ 7\n+ 1\n+ 2\n":           "b1 a2 c1 a1",
+		"+ 1\n+ 2\n+ 3\n+ 4\n":           "a1 a2 a3 a4",
+		"+ 1\n+ 2\n":                     "a1 a2",
+		"length: 2 songs\n+ 1\n+ 2\n+ 5": "a1 a2",
+	} {
+		if got := order(answer); got != want {
+			t.Errorf("%q became %q instead of %q", answer, got, want)
+		}
+	}
+}
+
 // The invented library: ten songs of ten minutes each, and one of them twice.
 func library() []map[string]any {
 	songs := make([]map[string]any, 0, 10)
@@ -164,14 +204,14 @@ func TestComposeKeepsToTheLength(t *testing.T) {
 	s := newStudio(t)
 	s.answers = []string{"length: 40 minutes\n+ 1\n+ 2\n", "+ 3\n+ 4\n+ 5\n+ 6\n"}
 	_, got := s.ask(nil)
-	s.expect(got, `add {"id":"id-a"}`, `add {"id":"id-b"}`, `add {"id":"id-c"}`, `add {"id":"id-d"}`, `done {}`)
+	s.expect(got, `length {"minutes":40}`, `add {"id":"id-a"}`, `add {"id":"id-b"}`, `add {"id":"id-c"}`, `add {"id":"id-d"}`, `done {}`)
 	raw, _ := json.Marshal(s.asked[1]["messages"])
 	if !strings.Contains(string(raw), "20 minutes long now, and 40 were asked for") {
 		t.Error("the model isn't told how long it is:", string(raw))
 	}
 	// The library has no more: no endless asking.
 	s.answers = []string{"length: 20 songs\n+ 1\n", "Sorry.\n", "+ 2\n"}
-	if _, got = s.ask(nil); len(got) != 2 || len(s.answers) != 1 {
+	if _, got = s.ask(nil); len(got) != 3 || len(s.answers) != 1 {
 		t.Error("asked on without a reason", got)
 	}
 }

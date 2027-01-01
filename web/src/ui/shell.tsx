@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import * as M from '../model.ts'
-import { at, href, openPlayer, pageKey, showsPlayer, type Page } from '../route.ts'
+import { at, href, open, openPlayer, pageKey, showsPlayer, type Page } from '../route.ts'
 import { count } from '../say.ts'
 import { signIn } from '../api.ts'
 import { isStraight } from '../rest.ts'
-import { Describe, SideDraft } from './describe.tsx'
+import { Describe, SideDrafts } from './describe.tsx'
 import { DragLayer, zone } from './drag.tsx'
 import { Bars, Icon, type IconName } from './icons.tsx'
 import { hitsBeside, Results } from './line.tsx'
@@ -46,7 +46,7 @@ function Sidebar() {
       <h2><a href={href('playlists')} aria-current={on('playlists')}>Playlists</a></h2>
       {M.lists.value.map((l) => <SideList key={l.id} list={l} now={on('playlist', l.id)} />)}
       <button type="button" class="side-new" onClick={() => beginList()} aria-current={on('new')}><Icon name="plus" /><span>New playlist</span></button>
-      <SideDraft on={on('describe')} />
+      <SideDrafts />
     </div>
     <Standing />
     <a href={href('settings')} aria-current={on('settings')}><Icon name="settings" /><span>Settings</span></a>
@@ -65,16 +65,16 @@ function Standing() {
 let lastTab: Page = 'home'
 function Tabs() {
   // An album opened from Home belongs to Home until another tab is picked.
-  const p = at.value.page, root = p === 'home' || p === 'search' || p === 'playlists' || p === 'library' ? p : p === 'songs' || p === 'albums' || p === 'artists' ? 'library' : null, tab = root ?? lastTab
+  const p = at.value.page, root = p === 'home' || p === 'search' || p === 'playlists' || p === 'library' ? p : p === 'songs' || p === 'albums' || p === 'artists' ? 'library' : p === 'describe' || p === 'new' ? 'playlists' : null, tab = root ?? lastTab
   useEffect(() => { lastTab = tab })
   const tabs: [string, Page, string, IconName][] = [['home', 'home', 'Home', 'home'], ['playlists', 'playlists', 'Playlists', 'lists'], ['library', 'library', 'Library', 'library'], ['search', 'search', 'Search', 'search']]
   return <nav class="tabs" aria-label="Places">{tabs.map(([k, to, name, icon]) => <a key={k} href={href(to)} aria-current={tab === k ? 'page' : undefined}><Icon name={icon} /><span>{name}</span></a>)}</nav>
 }
 /** What just happened, where no line is there to say it. The hidden copy is for screen readers and always there. */
 function Says() {
-  const m = M.message.value, inLine = saysInLine.value
+  const m = M.message.value, inLine = saysInLine.value && !m?.open
   return <><div class="hidden" role="status">{m?.text}</div>
-    {m && !inLine && <div class="toast"><span aria-hidden="true">{m.text}</span>{m.undo && <button type="button" class="chip" onClick={M.undo}>Undo</button>}{m.again && <button type="button" class="chip" onClick={() => M.addToList(m.again![0]!, m.again!.slice(1), undefined, true)}>Add again</button>}</div>}</>
+    {m && !inLine && <div class="toast"><span aria-hidden="true">{m.text}</span>{m.undo && <button type="button" class="chip" onClick={M.undo}>Undo</button>}{m.open && <button type="button" class="chip" onClick={() => { M.message.value = null; open(...m.open!) }}>Open</button>}{m.again && <button type="button" class="chip" onClick={() => M.addToList(m.again![0]!, m.again!.slice(1), undefined, true)}>Add again</button>}</div>}</>
 }
 
 export function App() {

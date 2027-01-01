@@ -4,14 +4,14 @@ import { addToList, isNow, library, list, message, queue, undo } from '../model.
 import { at } from '../route.ts'
 import { clock, count } from '../say.ts'
 import { dragFrom, wasDragged } from './drag.tsx'
-import { Bars, Icon } from './icons.tsx'
+import { Bars, Icon, type IconName } from './icons.tsx'
 import { isTouch, keyName, mod, rem, shape } from './look.ts'
 import { reveal, useWindow } from './list.tsx'
 import { showMenu, songItems } from './menu.tsx'
 import { Cover } from './parts.tsx'
 import { chosen, current, cursor, enter, escape, found, isSearching, isTyping, lineOf, perform, picked, primary, saysInLine, step, takesKeyboard, type, type Verb } from './typing.ts'
 
-export function Line({ prompt, search }: { prompt: string; search?: boolean }) {
+export function Line({ prompt, search, more }: { prompt: string; search?: boolean; more?: { icon: IconName; label: string; act: () => void } }) {
   const input = useRef<HTMLInputElement>(null), m = saysInLine.value ? message.value : null, n = found.value.length
   useLayoutEffect(() => { if (takesKeyboard()) input.current?.focus() }, [])
   const key = (e: KeyboardEvent) => {
@@ -35,6 +35,7 @@ export function Line({ prompt, search }: { prompt: string; search?: boolean }) {
     <span class="line-end" onPointerDown={(e) => e.preventDefault()}>
       {m ? <><span class="line-says">{m.text}</span>{m.undo && <button type="button" class="chip" onClick={undo}>Undo</button>}{again && <button type="button" class="chip" onClick={() => addToList(again[0]!, again.slice(1), undefined, true)}>Add again</button>}</>
         : isSearching.value ? <><span class="line-says">{count(n, 'song')}</span><button type="button" class="icon-button" aria-label="Clear" title="Clear (esc)" onClick={() => { type(''); input.current?.focus() }}><Icon name="close" /></button></> : null}
+      {more && !isSearching.value && <button type="button" class="icon-button" aria-label={more.label} title={more.label} onClick={more.act}><Icon name={more.icon} /></button>}
     </span>
   </div>
 }

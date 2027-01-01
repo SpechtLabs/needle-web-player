@@ -240,6 +240,8 @@ type reply struct {
 	lines           lineReader
 	in, cached, out int
 	stop            string
+	// think is called once, when the model has read everything and starts to weigh it up.
+	think func()
 }
 
 // hear takes one event of the answer.
@@ -254,6 +256,9 @@ func (a *reply) hear(data []byte) error {
 			Text string `json:"text"`
 			Stop string `json:"stop_reason"`
 		} `json:"delta"`
+		Block struct {
+			Type string `json:"type"`
+		} `json:"content_block"`
 		Usage usage `json:"usage"`
 		Error struct {
 			Type string `json:"type"`
@@ -266,6 +271,11 @@ func (a *reply) hear(data []byte) error {
 	case "message_start":
 		u := e.Message.Usage
 		a.in, a.cached = u.In+u.Written+u.Cached, u.Cached
+	case "content_block_start":
+		if e.Block.Type == "thinking" && a.think != nil {
+			a.think()
+			a.think = nil
+		}
 	case "message_delta":
 		a.stop, a.out = e.Delta.Stop, e.Usage.Out
 	case "error":
@@ -298,14 +308,22 @@ func (a *reply) end() error {
 	return nil
 }
 
-// stream asks the model and hands over its answer line by line. take returns false once it has enough.
-func (g *gateway) stream(ctx context.Context, system []part, messages []message, take func(line string) bool) (string, error) {
+// question is what the model is asked, and who listens.
+type question struct {
+	system   []part
+	messages []message
+	effort   string
+	// take gets the answer line by line, and returns false once it has enough.
+	take  func(line string) bool
+	think func()
+}
+
+func (g *gateway) stream(ctx context.Context, q question) (string, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	body, err := json.Marshal(map[string]any{
-		"model": g.model, "max_tokens": 16000, "stream": true, "system": system, "messages": messages,
-		// Somebody is waiting, and a choice from a list needs little thought.
-		"output_config": map[string]any{"effort": "low"},
+		"model": g.model, "max_tokens": 16000, "stream": true, "system": q.system, "messages": q.messages,
+		"output_config": map[string]any{"effort": q.effort},
 	})
 	if err != nil {
 		return "", err
@@ -326,10 +344,10 @@ func (g *gateway) stream(ctx context.Context, system []part, messages []message,
 		return "", g.refusal(res)
 	}
 
-	said := reply{lines: lineReader{take: take}}
+	said := reply{lines: lineReader{take: q.take}, think: q.think}
 	// Whatever ends this, what it cost is known up to here.
 	defer func() {
-		g.log.Info("asked the model", "model", g.model, "request", id, "ms", time.Since(start).Milliseconds(), "in", said.in, "cached", said.cached, "out", said.out, "stop", said.stop)
+		g.log.Info("asked the model", "model", g.model, "request", id, "ms", time.Since(start).Milliseconds(), "in", said.in, "cached", said.cached, "out", said.out, "chars", said.all.Len(), "stop", said.stop)
 	}()
 	events := bufio.NewScanner(res.Body)
 	events.Buffer(make([]byte, 64<<10), 4<<20)

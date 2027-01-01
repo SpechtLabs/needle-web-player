@@ -110,20 +110,20 @@ export async function library(progress: (songs: number) => void): Promise<{ song
 
 // MARK: playlists
 
-export interface ServerList { id: string; name: string; changed: string; count: number; readOnly: boolean }
-export interface Version { id: string; name: string; songs: string[]; changed: string }
+export interface ServerList { id: string; name: string; comment: string; changed: string; count: number; readOnly: boolean }
+export interface Version { id: string; name: string; comment: string; songs: string[]; changed: string }
 const readOnly = (r: Raw, user: string) => r.readonly === true || (text(r.owner) !== '' && text(r.owner).toLowerCase() !== user.toLowerCase())
 
 export async function playlists(user: string): Promise<ServerList[]> {
   const r = await call<{ playlists?: { playlist?: Raw[] } }>('getPlaylists')
-  return (r.playlists?.playlist ?? []).map((p) => ({ id: text(p.id), name: text(p.name), changed: text(p.changed), count: num(p.songCount), readOnly: readOnly(p, user) }))
+  return (r.playlists?.playlist ?? []).map((p) => ({ id: text(p.id), name: text(p.name), comment: text(p.comment), changed: text(p.changed), count: num(p.songCount), readOnly: readOnly(p, user) }))
 }
-const version = (p: Raw): Version => ({ id: text(p.id), name: text(p.name), changed: text(p.changed), songs: ((p.entry as Raw[] | undefined) ?? []).map((e) => text(e.id)) })
+const version = (p: Raw): Version => ({ id: text(p.id), name: text(p.name), comment: text(p.comment), changed: text(p.changed), songs: ((p.entry as Raw[] | undefined) ?? []).map((e) => text(e.id)) })
 export const playlist = async (id: string) => version((await call<{ playlist: Raw }>('getPlaylist', { id })).playlist)
 export const createPlaylist = async (name: string, songs: readonly string[]) => version((await call<{ playlist: Raw }>('createPlaylist', { name, songId: songs }, true)).playlist)
 export const replacePlaylist = (id: string, songs: readonly string[]) => call('createPlaylist', { playlistId: id, songId: songs }, true)
-export const updatePlaylist = (id: string, change: { name?: string; add?: readonly string[]; remove?: readonly number[] }) =>
-  call('updatePlaylist', { playlistId: id, ...(change.name === undefined ? {} : { name: change.name }), songIdToAdd: change.add ?? [], songIndexToRemove: change.remove ?? [] }, true)
+export const updatePlaylist = (id: string, change: { name?: string; comment?: string; add?: readonly string[]; remove?: readonly number[] }) =>
+  call('updatePlaylist', { playlistId: id, ...(change.name === undefined ? {} : { name: change.name }), ...(change.comment === undefined ? {} : { comment: change.comment }), songIdToAdd: change.add ?? [], songIndexToRemove: change.remove ?? [] }, true)
 export const deletePlaylist = (id: string) => call('deletePlaylist', { id }, true)
 
 // MARK: hearts, ratings, plays

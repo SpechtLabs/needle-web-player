@@ -51,7 +51,7 @@ var allowed = map[string]endpoint{
 
 	// "public" isn't among the parameters: making a playlist public is sharing it.
 	"createPlaylist": {writes, []string{"playlistId", "name", "songId"}},
-	"updatePlaylist": {writes, []string{"playlistId", "name", "songIdToAdd", "songIndexToRemove"}},
+	"updatePlaylist": {writes, []string{"playlistId", "name", "comment", "songIdToAdd", "songIndexToRemove"}},
 	"deletePlaylist": {writes, []string{"id"}},
 
 	// Songs only: albumId and artistId stay out. So does "submission", which would announce a song without counting it.

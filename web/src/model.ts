@@ -7,7 +7,7 @@ import * as Live from './live.ts'
 import { merge, moved, same } from './merge.ts'
 import { Player } from './player.ts'
 import * as Q from './queue.ts'
-import { at, open, renamePage, replace } from './route.ts'
+import { at, open, renamePage, replace, type Page } from './route.ts'
 import { count } from './say.ts'
 import type { Quality } from './sound.ts'
 import { steered, steerState, type Steer } from './steer.ts'
@@ -30,7 +30,8 @@ const problem = (e: unknown) => {
 
 // MARK: messages and undo
 
-export interface Message { text: string; undo?: boolean; again?: string[] }
+/** `open` is a page with what it's about. */
+export interface Message { text: string; undo?: boolean; again?: string[]; open?: [Page, string] }
 export const message = signal<Message | null>(null)
 /** Songs that just arrived somewhere. Their rows are marked for a moment. */
 export const fresh = signal<ReadonlySet<string>>(new Set())
@@ -38,7 +39,7 @@ let fading = 0, fadingFresh = 0
 export function say(text: string, more: Omit<Message, 'text'> = {}) {
   message.value = { text, ...more }
   clearTimeout(fading)
-  fading = window.setTimeout(() => { message.value = null }, more.undo || more.again ? 9000 : 5000)
+  fading = window.setTimeout(() => { message.value = null }, more.undo || more.again || more.open ? 9000 : 5000)
 }
 function mark(songs: readonly string[]) {
   fresh.value = new Set(songs)
@@ -469,15 +470,19 @@ export const recentSources = computed(() => lately.value.map((x) => x.source).fi
 
 export interface List {
   id: string; name: string; songs: string[]; readOnly: boolean
+  /** A sentence about it, which the server keeps with it. */
+  comment: string
   /** What the server had when it was last asked. Null for one that isn't there yet. */
   server: api.Version | null
   gone?: boolean
 }
+// What the browser kept from before 0.1.5 has none.
+const withComment = (l: List): List => ({ ...l, comment: l.comment ?? '', server: l.server && { ...l.server, comment: l.server.comment ?? '' } })
 const allLists = signal<List[]>([])
 export const lists = computed(() => allLists.value.filter((l) => !l.gone))
 export const list = (id: string) => lists.value.find((l) => l.id === id)
 export const songsOf = (l: { songs: readonly string[] }) => l.songs.flatMap((id) => library.value.song(id) ?? [])
-const waits = (l: List) => !l.readOnly && (l.gone || !l.server || l.server.name !== l.name || !same(l.server.songs, l.songs))
+const waits = (l: List) => !l.readOnly && (l.gone || !l.server || l.server.name !== l.name || l.server.comment !== l.comment || !same(l.server.songs, l.songs))
 export const waiting = computed(() => allLists.value.filter(waits).length)
 
 const edit = (id: string, f: (l: List) => List) => { allLists.value = allLists.value.map((l) => (l.id === id ? f(l) : l)) }
@@ -487,17 +492,17 @@ function changeList(name: string | null, id: string, f: (l: List) => List) {
   if (!old || old.readOnly) return
   edit(id, f)
   const now = list(id) ?? old
-  if (name && (now.name !== old.name || !same(now.songs, old.songs))) step(name, () => {
+  if (name && (now.name !== old.name || now.comment !== old.comment || !same(now.songs, old.songs))) step(name, () => {
     // The id changes once when the server gives a new playlist its own.
-    changeList(null, renamed.get(id) ?? id, (l) => ({ ...l, name: l.name === now.name ? old.name : l.name, songs: merge(now.songs, old.songs, l.songs) }))
+    changeList(null, renamed.get(id) ?? id, (l) => ({ ...l, name: l.name === now.name ? old.name : l.name, comment: l.comment === now.comment ? old.comment : l.comment, songs: merge(now.songs, old.songs, l.songs) }))
   })
   send()
 }
 const renamed = new Map<string, string>()
 
-export function makeList(name: string, songs: readonly string[] = []): string {
+export function makeList(name: string, songs: readonly string[] = [], comment = ''): string {
   const id = `new-${Date.now().toString(36)}`
-  allLists.value = [{ id, name, songs: [...songs], readOnly: false, server: null }, ...allLists.value]
+  allLists.value = [{ id, name, songs: [...songs], comment, readOnly: false, server: null }, ...allLists.value]
   send()
   return id
 }
@@ -524,7 +529,7 @@ export function removeFromList(id: string, places: ReadonlySet<number>) {
 export function moveInList(id: string, places: ReadonlySet<number>, to: number) { changeList('Moving', id, (l) => ({ ...l, songs: moved(l.songs, places, to) })) }
 export function renameList(id: string, name: string) { if (name.trim()) changeList('Renaming', id, (l) => ({ ...l, name: name.trim() })) }
 
-export function setList(id: string, name: string, songs: readonly string[]) { changeList('Changing', id, (l) => ({ ...l, name, songs: [...songs] })) }
+export function setList(id: string, name: string, songs: readonly string[], comment: string) { changeList('Changing', id, (l) => ({ ...l, name, comment, songs: [...songs] })) }
 
 const goneUntil = new Map<string, number>()
 /** The server hears of it a little later, so that it can be taken back. */
@@ -559,11 +564,11 @@ async function exchange() {
         if (t.readOnly !== l.readOnly) edit(l.id, (x) => ({ ...x, readOnly: t.readOnly }))
         // For a few seconds it can still be taken back.
         if (l.gone) { if (Date.now() >= (goneUntil.get(l.id) ?? 0)) await remove(l); continue }
-        if (waits(l) || t.changed !== s.changed || t.name !== s.name) await settle(l, s, t.readOnly)
+        if (waits(l) || t.changed !== s.changed || t.name !== s.name || t.comment !== s.comment) await settle(l, s, t.readOnly)
       }
       for (const t of there) if (!allLists.value.some((l) => l.server?.id === t.id)) {
         const v = await api.playlist(t.id)
-        allLists.value = [...allLists.value, { id: v.id, name: v.name, songs: v.songs, readOnly: t.readOnly, server: v }]
+        allLists.value = [...allLists.value, { id: v.id, name: v.name, songs: v.songs, comment: v.comment, readOnly: t.readOnly, server: v }]
       }
       isOffline.value = false
     } while (sendsAgain)
@@ -586,14 +591,14 @@ async function create(l: List) {
 }
 async function settle(l: List, base: api.Version, readOnly: boolean) {
   const there = await api.playlist(base.id)
-  const take = (since: { name: string; songs: string[] }, v: api.Version) => edit(l.id, (x) => ({ ...x, name: x.name === since.name || readOnly ? v.name : x.name, songs: readOnly ? v.songs : merge(since.songs, x.songs, v.songs), server: v }))
+  const take = (since: { name: string; comment: string; songs: string[] }, v: api.Version) => edit(l.id, (x) => ({ ...x, name: x.name === since.name || readOnly ? v.name : x.name, comment: x.comment === since.comment || readOnly ? v.comment : x.comment, songs: readOnly ? v.songs : merge(since.songs, x.songs, v.songs), server: v }))
   take(base, there)
   const mine = allLists.value.find((x) => x.id === l.id)
   if (!mine || mine.gone || !waits(mine)) return
   // Songs at the end are the common case, and adding them touches nothing else.
   const isLonger = there.songs.every((s, i) => mine.songs[i] === s)
-  if (mine.name !== there.name || isLonger || !mine.songs.length)
-    await api.updatePlaylist(base.id, { ...(mine.name === there.name ? {} : { name: mine.name }), add: isLonger ? mine.songs.slice(there.songs.length) : [], remove: mine.songs.length ? [] : there.songs.map((_, i) => i) })
+  if (mine.name !== there.name || mine.comment !== there.comment || isLonger || !mine.songs.length)
+    await api.updatePlaylist(base.id, { ...(mine.name === there.name ? {} : { name: mine.name }), ...(mine.comment === there.comment ? {} : { comment: mine.comment }), add: isLonger ? mine.songs.slice(there.songs.length) : [], remove: mine.songs.length ? [] : there.songs.map((_, i) => i) })
   if (!isLonger && mine.songs.length) await api.replacePlaylist(base.id, mine.songs)
   take(mine, await api.playlist(base.id))
 }
@@ -621,7 +626,7 @@ export async function enter(name: string) {
   user.value = name; remember('user', name)
   const kept = await read<Kept>('library')
   if (kept?.user === name) {
-    allLists.value = (await read<List[]>('playlists')) ?? []
+    allLists.value = ((await read<List[]>('playlists')) ?? []).map(withComment)
     const [h, r, d, p, s] = await Promise.all([read<K.Hearts>('hearts'), read<Ratings>('ratings'), read<K.History>('history'), read<{ made: string; picks: Picks }>('picks'), read<typeof sounds>('sounds')])
     if (h) hearts.value = h
     if (r) ratings.value = r
@@ -706,4 +711,4 @@ export async function leave() {
 
 export const albumSource = (a: Album): Q.Source => ({ kind: 'album', id: a.id, title: a.name })
 export const listSource = (l: List): Q.Source => ({ kind: 'playlist', id: l.id, title: l.name })
-export function openSource(s: Q.Source) { if (s.kind === 'songs') open(s.id === 'favorites' ? 'favorites' : s.id === 'picks' ? 'home' : s.id === 'draft' ? 'describe' : 'songs'); else open(s.kind, s.id) }
+export function openSource(s: Q.Source) { if (s.kind === 'songs') open(s.id === 'favorites' ? 'favorites' : s.id === 'picks' ? 'home' : s.id.startsWith('draft-') ? 'describe' : 'songs', s.id.startsWith('draft-') ? s.id.slice(6) : ''); else open(s.kind, s.id) }

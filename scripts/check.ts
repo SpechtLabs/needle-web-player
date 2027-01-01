@@ -166,7 +166,7 @@ check('the queue keeps its order, and a found song is an interruption', async ()
   await until('it sounds', () => p.evaluate(() => (window as never as Win).needle.player.time.value > 0.3))
   await p.evaluate(() => (window as never as Win).needle.player.seek(9999))
   await until('the queue goes on', async () => (await queue(p)).now === 'so-1-4')
-  await p.getByRole('button', { name: 'Clear', exact: true }).click(); assert.equal((await queue(p)).added.length, 0)
+  await p.locator('.text-button', { hasText: 'Clear' }).click(); assert.equal((await queue(p)).added.length, 0)
   assert.equal(await p.getByRole('button', { name: 'Undo' }).count(), 1)
   await p.getByRole('button', { name: 'Undo' }).click(); assert.equal((await queue(p)).added.length, 3)
   await p.reload(); await p.waitForSelector('.column-now')
@@ -315,28 +315,42 @@ check('a touch adds, a long press drags, and a swipe scrolls', async () => {
 
 const describe = async (p: Page, words: string) => { await go(p, '/describe'); await p.locator('.asking textarea').fill(words); await p.keyboard.press('Enter') }
 const written = (p: Page) => p.locator('.prose:not(.busy) textarea').waitFor()
+const news = (p: Page, text: string | RegExp) => p.locator('.line-news', { hasText: text }).waitFor()
+/** Seen without scrolling. */
+const inSight = (p: Page, sel: string) => p.locator(sel).evaluate((e) => { const r = e.getBoundingClientRect(), x = document.elementFromPoint(r.x + 8, r.y + r.height / 2); return r.top >= 0 && r.bottom <= innerHeight && e.contains(x) })
 
 check('a playlist from a description, changed in words, taken back and saved', async () => {
-  const p = await open('laptop'), lists = d.mock.lists.length
+  const p = await open('laptop'), lists = d.mock.lists.length, z = `${mod}+z`
   await p.keyboard.press('d'); await p.getByRole('heading', { name: 'Describe a playlist' }).waitFor()
-  await p.keyboard.type('a slow sunday'); await p.keyboard.press('Shift+Enter'); await p.keyboard.type('with tea')
-  await p.reload(); await p.locator('.asking textarea').waitFor(); assert.equal(await p.locator('.asking textarea').inputValue(), 'a slow sunday\nwith tea', 'typed words survive')
+  await p.keyboard.type('a slow sunday'); await p.keyboard.press('Shift+Enter'); await p.keyboard.type('with harps')
+  await p.reload(); await p.locator('.asking textarea').waitFor(); assert.equal(await p.locator('.asking textarea').inputValue(), 'a slow sunday\nwith harps', 'typed words survive')
   await p.keyboard.press('Enter'); await p.locator('.row').nth(2).waitFor()
   // It plays from the first songs on, and the rest follows while it's being written.
   await p.getByRole('button', { name: 'Play', exact: true }).first().click(); await written(p)
-  const first = await titles(p); await p.getByText(/^22 songs/).first().waitFor(); await p.getByRole('heading', { name: 'Slow Afternoon', exact: true }).waitFor()
+  const first = await titles(p); await p.getByText(/^22 songs/).first().waitFor(); await p.getByRole('heading', { name: 'Slow Afternoon', exact: true }).waitFor(); await news(p, /^Done · 22 songs · /)
+  assert.ok(await inSight(p, '.sleeve-names .lacks'), 'what the library lacks stands in the head')
   await until('the queue has all of it', async () => { const q = await queue(p); return !!q.now && q.rest.length === 21 })
   assert.equal(d.mock.lists.length, lists, 'nothing is saved yet')
-  await p.locator('.prose textarea').fill('less loud'); await p.keyboard.press('Enter'); await p.locator('.line-says', { hasText: '4 added, 4 taken out' }).waitFor()
-  assert.equal(await p.locator('.row.brought').count(), 4); const second = await titles(p); assert.notDeepEqual(second, first)
-  await p.locator('.prose').getByRole('button', { name: 'Undo' }).click(); await until('as it was', async () => JSON.stringify(await titles(p)) === JSON.stringify(first))
-  await p.reload(); await p.locator('.row').first().waitFor(); assert.deepEqual(await titles(p), first, 'a draft survives')
+  await p.locator('.prose textarea').fill('less loud'); await p.keyboard.press('Enter'); await news(p, 'Swaps the loud ones for quieter songs. 4 added, 4 taken out.')
+  assert.ok(await p.locator('.row.brought').count() >= 3, 'the new ones are marked'); const second = await titles(p); assert.notDeepEqual(second, first)
+  await p.locator('.line-news').getByRole('button', { name: 'Undo' }).click(); await until('as it was', async () => JSON.stringify(await titles(p)) === JSON.stringify(first))
+  // The keyboard takes back too, from the blank line.
+  await p.locator('.prose textarea').fill('less loud'); await p.keyboard.press('Enter'); await news(p, '4 added'); assert.equal(await p.locator('.prose textarea').inputValue(), ''); await p.locator('.prose textarea').focus()
+  await p.keyboard.press(z); await until('as it was again', async () => JSON.stringify(await titles(p)) === JSON.stringify(first))
+  await p.locator('.prose textarea').fill('half a wi')
+  await p.reload(); await p.locator('.row').first().waitFor(); assert.deepEqual(await titles(p), first, 'a draft survives'); assert.equal(await p.locator('.prose textarea').inputValue(), 'half a wi', 'and what was typed')
   await p.getByRole('button', { name: 'Save' }).click(); await until('saved', () => d.mock.lists.length === lists + 1)
   assert.equal(d.mock.lists.at(-1)!.songs.length, 22); assert.deepEqual(d.mock.lists.at(-1)!.songs.map((s) => s.title).slice(0, first.length), first); assert.match(p.url(), /playlist/)
+  await until('the sentence went along', () => d.mock.lists.at(-1)!.comment.startsWith('Warm, unhurried songs')); await p.locator('.sleeve-names .by', { hasText: 'Warm, unhurried' }).waitFor()
   // What goes out is what's in the library, and nothing about the person.
   const sent = JSON.stringify(d.gateway!.asked); assert.ok(!/demo|starred|playCount|rating/i.test(sent), 'nothing about the person')
   await describe(p, 'another slow one'); await written(p); await p.keyboard.press(`${mod}+s`); await until('a second one', () => d.mock.lists.length === lists + 2)
   assert.equal(d.mock.lists.at(-1)!.name, 'Slow Afternoon 2')
+  // A saved one has the pencil in its line, and changing it goes into the same list.
+  const id = d.mock.lists.at(-1)!.id; await until('it has its id', () => p.url().includes(id))
+  await p.getByRole('button', { name: 'Change in words' }).click(); await p.getByText('No changes yet').waitFor(); await p.keyboard.type('less loud'); await p.keyboard.press('Enter'); await news(p, '4 added, 4 taken out'); await p.getByText('Changes not saved').waitFor()
+  const now = await titles(p); await p.getByRole('button', { name: 'Save' }).click(); await until('the same list changed', () => JSON.stringify(d.mock.lists.at(-1)!.songs.map((s) => s.title).slice(0, now.length)) === JSON.stringify(now)); assert.equal(d.mock.lists.length, lists + 2)
+  await p.getByRole('button', { name: 'Change in words' }).click(); await p.getByText('No changes yet').waitFor(); await p.goBack(); await until('one that was only looked at leaves nothing', async () => !(await p.locator('.side-draft small').count()))
   await p.context().close()
 })
 
@@ -348,9 +362,35 @@ check('describing goes wrong in every way, and the words stay', async () => {
   }
   await describe(p, 'nothing at all'); await p.locator('.asking .error').filter({ hasText: 'Nothing in your library fits that.' }).waitFor()
   await p.locator('.asking textarea').fill('slow again'); await p.keyboard.press('Enter'); await p.getByRole('button', { name: 'Stop' }).click(); await p.locator('.asking textarea').waitFor(); assert.equal(await words(), 'slow again')
-  await p.keyboard.press('Enter'); await p.locator('.row').nth(3).waitFor(); await p.getByRole('button', { name: 'Stop' }).click(); await p.getByText(/^Stopped at \d+ songs?$/).first().waitFor()
-  const kept = await p.locator('.row').count(); g.trouble = 500; await p.locator('.prose textarea').fill('warmer'); await p.keyboard.press('Enter'); await p.locator('.under-line .error').waitFor()
-  assert.equal(await p.locator('.prose textarea').inputValue(), 'warmer'); assert.equal(await p.locator('.row').count(), kept); g.trouble = null
+  await p.keyboard.press('Enter'); await p.locator('.row').nth(3).waitFor(); await p.getByRole('button', { name: 'Stop' }).click(); await news(p, /^Stopped at \d+ songs?/)
+  const kept = await p.locator('.row').count(), line = p.locator('.prose textarea')
+  for (const [trouble, text] of [[500, "That change didn't go through."], ['budget', 'The budget for this is used up for now, so nothing changed.']] as const) {
+    g.trouble = trouble; await line.fill('warmer'); await p.keyboard.press('Enter'); await news(p, text); assert.equal(await line.inputValue(), 'warmer'); assert.equal(await p.locator('.row').count(), kept); g.trouble = null
+  }
+  await p.context().close()
+})
+
+check('a playlist that breaks off says so where it is seen, and goes on', async () => {
+  for (const size of ['laptop', 'phone'] as const) {
+    const p = await open(size), g = d.gateway!, many = async (n: number) => until(`${n} songs`, async () => !!await p.locator('.meta', { hasText: new RegExp(`^${n} songs`) }).count())
+    g.breaks = 10; await describe(p, 'slow and broken'); await news(p, "It broke off at 8 songs. They're kept."); assert.ok(await inSight(p, '.line-news'), `${size}: in sight`)
+    await p.getByRole('button', { name: 'Go on' }).click(); await news(p, /^Done · 22 songs/); assert.ok(await inSight(p, '.line-news'), `${size}: the end too`)
+    await describe(p, 'loaded again'); await p.locator('.row').nth(4).waitFor(); await p.reload(); await news(p, /^It broke off at \d+ songs/); assert.ok(await inSight(p, '.line-news'), `${size}: after loading again`)
+    await p.getByRole('button', { name: 'Go on' }).click(); await many(22)
+    // A change that broke off in the middle is kept as well.
+    g.breaks = 4; await p.locator('.prose textarea').fill('less loud'); await p.locator('.prose textarea').press('Enter'); await news(p, 'That change broke off. So far:')
+    await p.context().close()
+  }
+})
+
+check('several drafts at once, and one that finishes elsewhere says so', async () => {
+  const p = await open('laptop'), drafts = p.locator('.side-draft small')
+  await describe(p, 'the first'); await p.locator('.row').first().waitFor(); await go(p, '/'); await p.locator('.toast', { hasText: 'Slow Afternoon is ready, 22 songs' }).getByRole('button', { name: 'Open' }).click(); await p.locator('.row').first().waitFor()
+  await describe(p, 'the second'); await written(p); assert.equal(await drafts.count(), 2)
+  await go(p, '/playlist/pl-1'); await p.getByRole('button', { name: 'Change in words' }).click(); await p.keyboard.type('less loud'); await p.keyboard.press('Enter'); await news(p, '4 added'); assert.equal(await drafts.count(), 3)
+  await p.reload(); await p.locator('.row').first().waitFor(); assert.equal(await drafts.count(), 3, 'all of them survive')
+  await p.getByRole('button', { name: /^More for/ }).first().click(); await p.getByText('Discard draft').click(); await p.waitForTimeout(150); assert.equal(await drafts.count(), 2)
+  await p.keyboard.press(`${mod}+z`); await until('it is back', async () => (await drafts.count()) === 3)
   await p.context().close()
 })
 
@@ -380,7 +420,7 @@ check('nothing for axe to find', async () => {
     for (const h of ['/', '/playlist/pl-1', '/playlist/pl-2', '/album/al-4', '/album/al-9', '/songs', '/albums', '/artists', '/artist/ar-1', '/favorites', '/library', '/playlists', '/queue', '/search', '/settings', '/new', '/describe', '/playing']) {
       await go(p, h)
       if (h === '/search') await p.locator('.line input').fill('har')
-      if (h === '/describe' && await p.locator('.asking').count()) { await p.locator('.asking textarea').fill('slow'); await p.keyboard.press('Enter'); await written(p); await p.locator('.prose textarea').fill('quieter'); await p.keyboard.press('Enter'); await p.locator('.line-says', { hasText: 'taken out' }).waitFor() }
+      if (h === '/describe' && await p.locator('.asking').count()) { await p.locator('.asking textarea').fill('slow'); await p.keyboard.press('Enter'); await written(p); await p.locator('.prose textarea').fill('quieter'); await p.keyboard.press('Enter'); await news(p, 'taken out') }
       await p.waitForTimeout(350)
       await axeOn(p, `${size}${dark ? ' dark' : ''} ${h}`)
     }

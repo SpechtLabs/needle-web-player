@@ -146,6 +146,8 @@ type draft struct {
 	seconds, count int
 	said           map[string]bool
 	changes        int
+	// held are songs that wait, because one by the same artist came right before.
+	held []int
 }
 
 var (
@@ -168,7 +170,7 @@ func (s *shelf) draft(ids []string, tell func(string, any)) *draft {
 
 func (d *draft) length() int {
 	t := 0
-	for _, n := range d.list {
+	for _, n := range slices.Concat(d.list, d.held) {
 		t += d.shelf.songs[n-1].Seconds
 	}
 	return t
@@ -176,12 +178,90 @@ func (d *draft) length() int {
 
 // take reads one line. It returns false once the list is as long as it should be.
 func (d *draft) take(line string) bool {
+	if d.line(line) {
+		return true
+	}
+	d.place()
+	return false
+}
+
+// add puts a song at the end of a new list. One by the artist who was just there waits until somebody else has come:
+// the model is told so, and forgets it.
+func (d *draft) add(n int) {
+	if len(d.list) > 0 && d.by(n) == d.by(d.list[len(d.list)-1]) {
+		d.held = append(d.held, n)
+		// Nobody else has come so far, so it's a list of one artist.
+		if len(d.held) > 2 && !slices.ContainsFunc(d.list, func(x int) bool { return d.by(x) != d.by(n) }) {
+			for _, h := range d.held {
+				d.put(h, len(d.list))
+			}
+			d.held = nil
+		}
+		return
+	}
+	d.put(n, len(d.list))
+	for i, h := range d.held {
+		if d.by(h) != d.by(n) {
+			d.held = slices.Delete(d.held, i, i+1)
+			d.put(h, len(d.list))
+			return
+		}
+	}
+}
+
+// place finds room for what still waits, the later the better. Without any it goes to the end.
+func (d *draft) place() {
+	for _, h := range d.held {
+		at := len(d.list)
+		for i := len(d.list); i > 0; i-- {
+			if d.by(d.list[i-1]) != d.by(h) && (i == len(d.list) || d.by(d.list[i]) != d.by(h)) {
+				at = i
+				break
+			}
+		}
+		d.put(h, at)
+	}
+	d.held = nil
+}
+
+func (d *draft) by(n int) string { return strings.ToLower(d.shelf.songs[n-1].Artist) }
+
+func (d *draft) put(n, at int) {
+	e := map[string]any{"id": d.shelf.songs[n-1].ID}
+	if at < len(d.list) {
+		e["after"] = d.shelf.songs[d.list[at-1]-1].ID
+	}
+	d.list = slices.Insert(d.list, at, n)
+	d.tell("add", e)
+}
+
+// measure takes the length somebody asked for, the first time it's said.
+func (d *draft) measure(text string) {
+	if m := isLength.FindStringSubmatch(text); m != nil && d.seconds == 0 && d.count == 0 {
+		n, _ := strconv.Atoi(m[1])
+		if m[2] == "minutes" {
+			d.seconds = min(n, 24*60) * 60
+			d.tell("length", map[string]int{"minutes": d.seconds / 60})
+		} else {
+			d.count = min(n, d.limit)
+			d.tell("length", map[string]int{"songs": d.count})
+		}
+	}
+}
+
+func (d *draft) line(line string) bool {
 	line = strings.TrimSpace(line)
 	if m := isAdd.FindStringSubmatch(line); m != nil {
 		n, _ := strconv.Atoi(m[1])
 		s := d.shelf.song(n)
 		if s == nil || d.in[s.same()] {
 			return true
+		}
+		if d.isFresh && m[2] == "" {
+			d.in[s.same()] = true
+			d.changes++
+			d.add(n)
+			return !d.isFull()
 		}
 		at, e := len(d.list), map[string]any{"id": s.ID}
 		if m[2] == "first" {
@@ -216,7 +296,7 @@ func (d *draft) take(line string) bool {
 	}
 	if line == "new" {
 		if len(d.list) > 0 {
-			d.list, d.in = nil, map[string]bool{}
+			d.list, d.held, d.in = nil, nil, map[string]bool{}
 			d.changes++
 			d.tell("clear", struct{}{})
 		}
@@ -230,14 +310,7 @@ func (d *draft) take(line string) bool {
 	}
 	switch key {
 	case "length":
-		if m := isLength.FindStringSubmatch(text); m != nil && d.seconds == 0 && d.count == 0 {
-			n, _ := strconv.Atoi(m[1])
-			if m[2] == "minutes" {
-				d.seconds = min(n, 24*60) * 60
-			} else {
-				d.count = min(n, d.limit)
-			}
-		}
+		d.measure(text)
 	case "understood", keyName, "lacks":
 		if key == keyName {
 			text = strings.Trim(clip(text, 80), `"'“”`)
@@ -252,13 +325,14 @@ func (d *draft) take(line string) bool {
 
 // isFull only ends a list that's written from the start. In a changed one, what's still to come may be a removal.
 func (d *draft) isFull() bool {
-	if len(d.list) >= d.limit {
+	n := len(d.list) + len(d.held)
+	if n >= d.limit {
 		return true
 	}
 	if !d.isFresh {
 		return false
 	}
-	return (d.count > 0 && len(d.list) >= d.count) || (d.seconds > 0 && d.length() >= d.seconds-60)
+	return (d.count > 0 && n >= d.count) || (d.seconds > 0 && d.length() >= d.seconds-60)
 }
 
 // off is what the list still needs to be as long as it should be, as an instruction. Models can't add up.
@@ -281,12 +355,12 @@ func (d *draft) off() string {
 
 const playlistRules = `You make playlists for somebody from their own music library. They describe what they want in their own words, often in a hurry and with typos, in English or German.
 
-Go by what you know of the music: mood, tempo, loudness, voice, instruments, period, how songs follow each other. You can't hear the files, and genres in them are often missing or wrong, so trust your knowledge of a song over its genre. What they don't want counts as much as what they want. If they name a song as an example, it's in the list unless they say it isn't right. If they say what's wrong with an example, avoid exactly that.
+Go by what you know of the music: mood, tempo, loudness, voice, instruments, period, how songs follow each other. You can't hear the files, and genres in them are often missing or wrong, so trust your knowledge of a song over its genre. What they don't want counts as much as what they want. If they name a song as an example, it's in the list unless they say it isn't right. If they say what's wrong with an example, avoid exactly that, and leave that artist out.
 
 A good list:
 - opens with a song that sets the mood at once, moves in a curve that fits the occasion, and ends with a song that closes it
 - has about 25 songs, unless they say how long it should be or name an occasion that clearly takes longer
-- never has the same artist twice in a row and spreads over several artists, unless they ask for one artist or the library has few that fit
+- spreads over many artists: at most three songs of one artist in an hour and never two of them in a row, unless they ask for that artist
 - has no song that fits badly. A shorter list is better than a padded one, except when they asked for a length
 - leaves out live versions, remixes, intros, interludes and whole albums in one file, unless they ask for them
 
@@ -362,9 +436,16 @@ func (g *gateway) compose(ctx context.Context, a ask, tell func(string, any)) er
 		d.reasons, d.limit, d.isFresh = true, len(d.list)+a.Count, false
 	}
 	system, messages := d.prompt(a)
+	// Little thought gives five songs in a row by one band. For a few suggestions it's enough, and for filling up.
+	effort := "medium"
+	if a.Mode == modeSuggest {
+		effort = "low"
+	}
+	think := func() { tell("choosing", struct{}{}) }
 	for round := 1; ; round++ {
 		before := d.changes
-		text, err := g.stream(ctx, system, messages, d.take)
+		text, err := g.stream(ctx, question{system, messages, effort, d.take, think})
+		d.place()
 		if err != nil {
 			// Half an hour of music that's there is better than an apology for the rest.
 			if round > 1 && ctx.Err() == nil {
@@ -377,6 +458,7 @@ func (g *gateway) compose(ctx context.Context, a ask, tell func(string, any)) er
 			return nil
 		}
 		// From here on it's about the length only, and stopping in the middle is fine when it's reached.
+		effort, think = "low", nil
 		messages = append(messages, message{"assistant", strings.TrimSpace(text)}, message{"user", more + " Write only lines with a plus or a minus."})
 	}
 }
