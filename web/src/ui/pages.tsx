@@ -127,10 +127,12 @@ const SmallSong = ({ song: s, note, play }: { song: Song; note?: string; play?: 
 
 export function Playlists() {
   const lists = M.lists.value, phone = shape.value === 'phone', loved = M.lovedSongs.value
-  const played = M.recentSources.value.flatMap((s) => (s.kind === 'playlist' ? M.list(s.id) ?? [] : [])), last = played.slice(0, 4), more = sortedLists(lists.filter((l) => !last.includes(l)), played)
+  const played = M.recentSources.value.flatMap((s) => (s.kind === 'playlist' ? M.list(s.id) ?? [] : [])), last = played.slice(0, 4), more = sortedLists(lists.filter((l) => !last.includes(l)), played), row = useRef<HTMLDivElement>(null)
+  // What's put on goes to the front, so that's where to look.
+  useEffect(() => { row.current?.scrollTo({ left: 0, behavior: 'smooth' }) }, [last[0]?.id])
   return <Scroll class="pad"><Head title="Playlists" meta={phone ? undefined : count(lists.length, 'playlist')}>{phone ? <><IconButton icon="plus" label="New playlist" onClick={(e) => (canCompose.value ? showMenu('New playlist', [{ label: 'New playlist', act: () => beginList() }, { label: 'Describe a playlist', act: () => openDescribe() }], e) : beginList())} />{settingsButton()}</> : <>{canCompose.value && <Button icon="write" onClick={() => openDescribe()}>Describe a playlist</Button>}<Button icon="plus" onClick={() => beginList()}>New playlist</Button></>}</Head>
     <Unsaved saves />
-    {last.length > 0 && <section class="shelf lately"><header><h2>Played lately</h2></header><div class="played">{last.map((l) => <PlayedRow key={l.id} list={l} />)}</div></section>}
+    {last.length > 0 && <section class="shelf lately"><header><h2>Played lately</h2></header><div class="played" ref={row}>{last.map((l) => <PlayedRow key={l.id} list={l} />)}</div></section>}
     <div class="loved-card">{loved.length ? <Hero label={<><Icon name="loved" />Every song with a heart</>} title="Favorites" songs={ids(loved)} source={M.favorites} />
       : <a class="no-loved" href={href('favorites')}><Icon name="heart" /><span><b>Favorites</b>Songs you give a heart are in here.</span></a>}</div>
     {lists.length ? more.length > 0 && <section class="shelf"><header><h2>{last.length ? 'More playlists' : 'Your playlists'}</h2>{more.length > 1 && <Sort value={listSort.value} options={[['name', 'Name'], ['played', 'Last played'], ['changed', 'Last changed']]} onPick={(v) => { listSort.value = v; remember('listSort', v) }} />}</header>

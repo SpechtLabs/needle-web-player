@@ -215,6 +215,8 @@ button:disabled { opacity: .35; }
 .shelf { margin-top: 2.25rem; }
 .head + .lately { margin-top: 0; }
 .played { display: grid; gap: .25rem 2rem; } @container page (min-width: 38rem) { .played { grid-template-columns: 1fr 1fr; } }
+/* Without room for two by two, the second pair is a swipe away and its beginning shows. */
+@container page (max-width: 37.99rem) { .played:has(> :nth-child(3)) { grid: repeat(2, auto) / auto-flow 80%; column-gap: 1.125rem; margin-inline: calc(-1 * var(--edge)); padding-inline: var(--edge); scroll-padding-inline: var(--edge); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; scroll-snap-type: x proximity; } .played > * { scroll-snap-align: start; } }
 .played-row { display: flex; align-items: center; gap: .75rem; min-width: 0; } .played-row a { flex: 1; display: flex; align-items: center; gap: .875rem; min-width: 0; padding: .375rem 0; }
 .played-row .cover { flex: none; width: 3.5rem; border-radius: 4px; } .played-row .names { min-width: 0; } .played-row .title { font-weight: 600; }
 .played-row .disc { flex: none; width: 2.5rem; height: 2.5rem; background: var(--fill); color: var(--ink); } .played-row .disc .icon { width: 1.125rem; height: 1.125rem; }
