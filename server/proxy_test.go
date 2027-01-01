@@ -49,7 +49,7 @@ func setUp(t *testing.T) *bench {
 		t.Fatal(err)
 	}
 	files := fstest.MapFS{"index.html": {Data: []byte("page")}, "assets/a.js": {Data: []byte("js")}, "assets/a.js.gz": {Data: []byte("gz")}}
-	b.h = newHandler(u, "", files, slog.New(slog.NewTextHandler(&b.log, nil)))
+	b.h = newHandler(u, "", files, slog.New(slog.NewTextHandler(&b.log, nil)), nil)
 	return b
 }
 
@@ -298,7 +298,7 @@ func TestUpstreamAddress(t *testing.T) {
 
 func TestBehindAProxyThatSignsPeopleIn(t *testing.T) {
 	b := setUp(t)
-	b.h = newHandler(nil, "Tailscale-User-Login", fstest.MapFS{"index.html": {Data: []byte("page")}}, slog.New(slog.NewTextHandler(&b.log, nil)))
+	b.h = newHandler(nil, "Tailscale-User-Login", fstest.MapFS{"index.html": {Data: []byte("page")}}, slog.New(slog.NewTextHandler(&b.log, nil)), nil)
 
 	r := httptest.NewRequest(http.MethodGet, "/session", nil)
 	r.Header.Set("Tailscale-User-Login", "ada@example.com")

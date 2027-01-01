@@ -49,16 +49,16 @@ func main() {
 		os.Exit(2)
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	srv := &http.Server{
 		Addr:    listen,
-		Handler: newHandler(upstream, header, files, log),
+		Handler: newHandler(upstream, header, files, log, ctx.Done()),
 		// No limit on writing: a paused song may keep its connection for hours.
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		MaxHeaderBytes:    32 << 10,
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	go func() {
 		<-ctx.Done()
 		// Songs that are still being sent don't hold up the end for long.

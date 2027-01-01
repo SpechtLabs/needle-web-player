@@ -76,10 +76,14 @@ type handler struct {
 	userHeader string
 	client     *http.Client
 	log        *slog.Logger
+	live       *live
+	known      signIns
+	// ending is closed when the server stops, because a stream never ends by itself.
+	ending <-chan struct{}
 }
 
-func newHandler(upstream *url.URL, userHeader string, files fs.FS, log *slog.Logger) http.Handler {
-	h := &handler{upstream: upstream, userHeader: userHeader, log: log, client: &http.Client{
+func newHandler(upstream *url.URL, userHeader string, files fs.FS, log *slog.Logger, ending <-chan struct{}) http.Handler {
+	h := &handler{upstream: upstream, userHeader: userHeader, log: log, live: newLive(), ending: ending, client: &http.Client{
 		Transport: &http.Transport{
 			DialContext: (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
 			// The page's own Accept-Encoding goes through, so nothing is unpacked and packed again here.
@@ -103,6 +107,8 @@ func newHandler(upstream *url.URL, userHeader string, files fs.FS, log *slog.Log
 	} else {
 		mux.HandleFunc("/rest/", h.misrouted)
 	}
+	mux.HandleFunc("GET /live", h.liveStream)
+	mux.HandleFunc("POST /live", h.liveSay)
 	mux.Handle("/", newStatic(files))
 	return h.logged(guarded(mux))
 }
@@ -113,7 +119,8 @@ func (h *handler) logged(next http.Handler) http.Handler {
 		s := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		start := time.Now()
 		next.ServeHTTP(s, r)
-		if r.URL.Path != "/healthz" {
+		// Devices talk all the time.
+		if r.URL.Path != "/healthz" && (r.URL.Path != "/live" || s.status >= 300) {
 			h.log.Info("request", "method", r.Method, "path", r.URL.Path, "status", s.status, "ms", time.Since(start).Milliseconds())
 		}
 	})
@@ -166,11 +173,14 @@ func (s session) valid() bool {
 
 func readSession(r *http.Request) (session, bool) {
 	var s session
-	c, err := r.Cookie(cookieName)
-	if err != nil {
+	// The apps have no cookies. They send the same thing in a header, and only to /live.
+	value := strings.TrimPrefix(r.Header.Get("Authorization"), "Needle ")
+	if c, err := r.Cookie(cookieName); err == nil {
+		value = c.Value
+	} else if r.URL.Path != "/live" {
 		return s, false
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(c.Value)
+	raw, err := base64.RawURLEncoding.DecodeString(value)
 	if err != nil || json.Unmarshal(raw, &s) != nil || !s.valid() {
 		return session{}, false
 	}
