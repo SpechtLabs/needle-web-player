@@ -449,3 +449,6 @@ input[type=range]:hover::-webkit-slider-thumb, input[type=range]:focus-visible::
 .line.resting { position: static; margin: 1rem 0 2rem; color: var(--pale); } .line.resting:has(.line-says) .line-doing { color: var(--ink); font-weight: 550; } @media (hover: hover) { .line.resting:hover { color: var(--ink); border-bottom-color: var(--ink); } }
 .side-draft small { color: var(--pale); font-size: .75rem; } .side-draft[aria-current] small { color: inherit; }
 .touch .prose .chip, .phone .prose .chip { min-height: 2.25rem; }
+/* With little room the line stays where it is, after the last song, and what it says gets a row of its own. */
+@media (max-height: 38em) { .line.prose { position: static; } }
+@media (max-width: 18em) { .line.prose { flex-wrap: wrap; column-gap: .5rem; } .line.prose textarea { flex-basis: calc(100% - 2.5rem); } .line.prose > .line-end { min-height: 0; margin: 0 0 .75rem auto; } }
