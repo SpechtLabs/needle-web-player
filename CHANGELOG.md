@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.4](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.3...v0.1.4) (2027-01-01)
+
+
+### Features
+
+* control needle on another device ([#17](https://github.com/SpechtLabs/needle-web-player/issues/17)) ([3374577](https://github.com/SpechtLabs/needle-web-player/commit/337457717d78d31a0ba2a5d1ae1569a9507c1647))
+* write a playlist from a description ([#19](https://github.com/SpechtLabs/needle-web-player/issues/19)) ([6ff663f](https://github.com/SpechtLabs/needle-web-player/commit/6ff663f2ba71308065c565bb7ad3950c2ee8e119))
+
+
+### Bug Fixes
+
+* keep the line for changes usable on very small screens ([#20](https://github.com/SpechtLabs/needle-web-player/issues/20)) ([b21f858](https://github.com/SpechtLabs/needle-web-player/commit/b21f858fbf9d18938408331d558a02a9e7fb5392))
+
 ## [0.1.3](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.2...v0.1.3) (2026-12-31)
 
 
