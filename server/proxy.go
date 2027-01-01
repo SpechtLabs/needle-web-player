@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -80,13 +81,15 @@ type handler struct {
 	known      signIns
 	// gateway is nil if this server has none.
 	gateway *gateway
+	// sharing is nil if it has no place to remember things.
+	sharing *sharing
 	writing writing
 	// ending is closed when the server stops, because a stream never ends by itself.
 	ending <-chan struct{}
 }
 
-func newHandler(upstream *url.URL, userHeader string, ai *gateway, files fs.FS, log *slog.Logger, ending <-chan struct{}) http.Handler {
-	h := &handler{upstream: upstream, userHeader: userHeader, log: log, live: newLive(), gateway: ai, ending: ending, client: &http.Client{
+func newHandler(upstream *url.URL, userHeader string, ai *gateway, shares *sharing, files fs.FS, log *slog.Logger, ending <-chan struct{}) http.Handler {
+	h := &handler{upstream: upstream, userHeader: userHeader, log: log, live: newLive(), gateway: ai, sharing: shares, ending: ending, client: &http.Client{
 		Transport: &http.Transport{
 			DialContext: (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
 			// The page's own Accept-Encoding goes through, so nothing is unpacked and packed again here.
@@ -113,6 +116,11 @@ func newHandler(upstream *url.URL, userHeader string, ai *gateway, files fs.FS, 
 	mux.HandleFunc("GET /live", h.liveStream)
 	mux.HandleFunc("POST /live", h.liveSay)
 	mux.HandleFunc("POST /compose", h.compose)
+	mux.HandleFunc("GET /shares", h.shareAsk)
+	mux.HandleFunc("POST /shares", h.shareDo)
+	if shares != nil {
+		mux.HandleFunc("GET /plugin", shares.plugin.connect)
+	}
 	mux.Handle("/", newStatic(files))
 	return h.logged(guarded(mux))
 }
@@ -177,11 +185,11 @@ func (s session) valid() bool {
 
 func readSession(r *http.Request) (session, bool) {
 	var s session
-	// The apps have no cookies. They send the same thing in a header, and only to /live and /compose.
+	// The apps have no cookies. They send the same thing in a header, and only to these paths.
 	value := strings.TrimPrefix(r.Header.Get("Authorization"), "Needle ")
 	if c, err := r.Cookie(cookieName); err == nil {
 		value = c.Value
-	} else if r.URL.Path != "/live" && r.URL.Path != "/compose" {
+	} else if !slices.Contains([]string{"/live", "/compose", "/shares"}, r.URL.Path) {
 		return s, false
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(value)

@@ -48,6 +48,11 @@ func main() {
 		log.Error(err.Error())
 		os.Exit(2)
 	}
+	shares, err := newSharing(os.Getenv("SHARE_DIR"), log)
+	if err != nil {
+		log.Error(err.Error())
+		os.Exit(2)
+	}
 	files, err := fs.Sub(dist, "dist")
 	if err != nil {
 		log.Error(err.Error())
@@ -60,7 +65,7 @@ func main() {
 	}
 	srv := &http.Server{
 		Addr:    listen,
-		Handler: newHandler(upstream, header, ai, files, log, ctx.Done()),
+		Handler: newHandler(upstream, header, ai, shares, files, log, ctx.Done()),
 		// No limit on writing: a paused song may keep its connection for hours.
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
