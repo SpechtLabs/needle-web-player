@@ -14,7 +14,7 @@ export async function startGateway({ port = 0, speed = 1 } = {}): Promise<Gatewa
   g.server = createServer(async (req, res) => {
     if (!/^Bearer ey/.test(req.headers.authorization ?? '')) { res.statusCode = 401; return res.end() }
     if (g.trouble) { if (g.trouble === 'budget') res.setHeader('X-Should-Retry', 'false'); res.statusCode = g.trouble === 'budget' ? 429 : g.trouble; return res.end('{}') }
-    if (req.url === '/v1/models') { res.setHeader('Content-Type', 'application/json'); return res.end('{"data":[{"id":"claude-sonnet-5-5"},{"id":"claude-haiku-5-5"}]}') }
+    if (req.url === '/v1/models') { res.setHeader('Content-Type', 'application/json'); return res.end('{"data":[{"id":"claude-sonnet-5-6"},{"id":"claude-haiku-5-5"}]}') }
     let b = ''; for await (const c of req) b += c
     const q = JSON.parse(b) as Gateway['asked'][number]
     asked.push(q)

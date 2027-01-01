@@ -31,7 +31,7 @@ const problem = (e: unknown) => {
 // MARK: messages and undo
 
 /** `open` is a page with what it's about. */
-export interface Message { text: string; undo?: boolean; again?: string[]; open?: [Page, string] }
+export interface Message { text: string; undo?: boolean; again?: string[]; open?: [Page, string]; /** A draft that isn't saved. */ save?: string }
 export const message = signal<Message | null>(null)
 /** Songs that just arrived somewhere. Their rows are marked for a moment. */
 export const fresh = signal<ReadonlySet<string>>(new Set())
@@ -584,6 +584,7 @@ async function create(l: List) {
     renamed.set(l.id, v.id)
     edit(l.id, (x) => ({ ...x, id: v.id, server: v }))
     renamePage(l.id, v.id)
+    const m = message.value; if (m?.open?.[1] === l.id) message.value = { ...m, open: [m.open[0], v.id] }
     for (const s of [ownQueue, farQueue]) { const q = s.value; if (q.source?.id === l.id) s.value = { ...q, source: { ...q.source, id: v.id } } }
     lately.value = lately.value.map((h) => (h.source.id === l.id ? { ...h, source: { ...h.source, id: v.id } } : h))
   })

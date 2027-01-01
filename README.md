@@ -52,14 +52,14 @@ Devices talk through `/live`, a stream that stays open, so a proxy in front must
 
 ## Playlists from a description
 
-Describe what you want to hear, in your own words, and needle writes a playlist from the songs you have. You can play it while it's being written, change it in words ("three more", "less melodic"), and save it once you like it. Until then nothing reaches Navidrome. A second description can wait for the first one and starts by itself. Several drafts can wait side by side, a saved playlist can be changed in words too, and one that breaks off keeps its songs and goes on from there. The sentence that sums it up is saved as the playlist's comment.
+Describe what you want to hear, in your own words, and needle writes a playlist from the songs you have. You can play it while it's being written, change it in words ("three more", "less melodic"), and save it once you like it. Until then nothing reaches Navidrome, and it stays in sight under "Not saved yet" on Home and above your playlists. A second description can wait for the first one and starts by itself. Several drafts can wait side by side, a saved playlist can be changed in words too, and one that breaks off keeps its songs and goes on from there. The sentence that sums it up is saved as the playlist's comment.
 
 This needs an AI gateway that speaks Anthropic's Messages API. It's a setting of the server, and the page only offers it while the gateway answers.
 
 | Variable | |
 | --- | --- |
 | `AI_GATEWAY_URL` | The gateway's address, without `/v1`. Leave it out and the feature isn't there. |
-| `AI_MODEL` | `claude-sonnet-5-5` unless you say otherwise. Only Haiku and Sonnet are accepted. |
+| `AI_MODEL` | `claude-sonnet-5-6` unless you say otherwise. Only Haiku and Sonnet are accepted. |
 | `AI_KEY_FILE` | A private key as PKCS#8 PEM, Ed25519 or P-256. needle signs its own short-lived tokens with it. |
 | `AI_KEY_ID` | The key's id, if the gateway knows several. |
 | `AI_TOKEN_ISSUER` | `needle` unless you say otherwise. |

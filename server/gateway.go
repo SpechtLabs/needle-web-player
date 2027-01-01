@@ -33,7 +33,7 @@ import (
 const (
 	gatewayAgent   = "needle"
 	messagesFormat = "2026-10-21"
-	defaultModel   = "claude-sonnet-5-5"
+	defaultModel   = "claude-sonnet-5-6"
 )
 
 // Small models are enough for a playlist, and a large one would be an expensive slip of the keyboard.

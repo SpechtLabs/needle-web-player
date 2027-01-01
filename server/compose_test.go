@@ -64,7 +64,7 @@ func newStudio(t *testing.T) *studio {
 			t.Error("the gateway doesn't get a token or a name")
 		}
 		if r.URL.Path == "/v1/models" {
-			_, _ = io.WriteString(w, `{"data":[{"id":"claude-haiku-5-5"},{"id":"claude-sonnet-5-5"}]}`)
+			_, _ = io.WriteString(w, `{"data":[{"id":"claude-haiku-5-5"},{"id":"claude-sonnet-5-6"}]}`)
 			return
 		}
 		var q map[string]any
