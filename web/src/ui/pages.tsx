@@ -3,10 +3,10 @@ import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { byName, newest, type Album, type Artist, type Song } from '../library.ts'
 import { recentAlbums } from '../marks.ts'
-import { unsaved } from '../compose.ts'
 import * as M from '../model.ts'
 import { upcoming, type Entry } from '../queue.ts'
 import { isStraight } from '../rest.ts'
+import { recall, remember } from '../store.ts'
 import { at, href, open, pageKey, replace, type Page } from '../route.ts'
 import { count, day, length, sum } from '../say.ts'
 import type { Quality } from '../sound.ts'
@@ -94,7 +94,7 @@ function said(r: Reason, knows: boolean): string | undefined {
     case 'detour': return knows ? 'For a change' : undefined
   }
 }
-function Hero({ label, title, songs, source }: { label: string; title: string; songs: readonly string[]; source: Parameters<typeof M.put>[0] }) {
+function Hero({ label, title, songs, source }: { label: ComponentChildren; title: string; songs: readonly string[]; source: Parameters<typeof M.put>[0] }) {
   const covers = coversOf(songs, 4), g = groundOf(covers[0] ?? ''), on = M.isOn(source.kind, source.id), plays = on && M.player.playing.value
   return <section class={`hero ${g.class}`} style={g.style}>
     <a class="hero-art" href={href(source.kind as Page, source.id)} tabIndex={-1} aria-hidden="true">{(covers.length === 4 ? covers : covers.slice(0, 1)).map((c) => <Cover key={c} id={c} size={480} eager />)}</a>
@@ -126,15 +126,30 @@ const SmallSong = ({ song: s, note, play }: { song: Song; note?: string; play?: 
 // MARK: playlists
 
 export function Playlists() {
-  const lists = M.lists.value, phone = shape.value === 'phone'
+  const lists = M.lists.value, phone = shape.value === 'phone', loved = M.lovedSongs.value
+  const played = M.recentSources.value.flatMap((s) => (s.kind === 'playlist' ? M.list(s.id) ?? [] : [])), last = played.slice(0, 4), more = sortedLists(lists.filter((l) => !last.includes(l)), played)
   return <Scroll class="pad"><Head title="Playlists" meta={phone ? undefined : count(lists.length, 'playlist')}>{phone ? <><IconButton icon="plus" label="New playlist" onClick={(e) => (canCompose.value ? showMenu('New playlist', [{ label: 'New playlist', act: () => beginList() }, { label: 'Describe a playlist', act: () => openDescribe() }], e) : beginList())} />{settingsButton()}</> : <>{canCompose.value && <Button icon="write" onClick={() => openDescribe()}>Describe a playlist</Button>}<Button icon="plus" onClick={() => beginList()}>New playlist</Button></>}</Head>
-    <Unsaved saves />{unsaved.value.length > 0 && lists.length > 0 && <h2 class="above-tiles">Your playlists</h2>}
-    {lists.length || phone ? <div class="tiles">{phone && <FavoritesTile />}{lists.map((l) => <ListTile key={l.id} list={l} />)}</div> : null}{!lists.length && <Note>No playlists yet. Name one, then type the songs you want in it.</Note>}</Scroll>
+    <Unsaved saves />
+    {last.length > 0 && <section class="shelf lately"><header><h2>Played lately</h2></header><div class="played">{last.map((l) => <PlayedRow key={l.id} list={l} />)}</div></section>}
+    <div class="loved-card">{loved.length ? <Hero label={<><Icon name="loved" />Every song with a heart</>} title="Favorites" songs={ids(loved)} source={M.favorites} />
+      : <a class="no-loved" href={href('favorites')}><Icon name="heart" /><span><b>Favorites</b>Songs you give a heart are in here.</span></a>}</div>
+    {lists.length ? more.length > 0 && <section class="shelf"><header><h2>{last.length ? 'More playlists' : 'Your playlists'}</h2>{more.length > 1 && <Sort value={listSort.value} options={[['name', 'Name'], ['played', 'Last played'], ['changed', 'Last changed']]} onPick={(v) => { listSort.value = v; remember('listSort', v) }} />}</header>
+      <div class="tiles">{more.map((l) => <ListTile key={l.id} list={l} />)}</div></section> : <Note>No playlists yet. Name one, then type the songs you want in it.</Note>}</Scroll>
 }
-/** Wider windows have them in the sidebar. */
-function FavoritesTile() {
-  const songs = M.lovedSongs.value
-  return <Tile to={href('favorites')} title="Favorites" sub={songs.length ? count(songs.length, 'song') : 'None yet'} now={M.isOn('songs', 'favorites')} art={<span class="with-heart">{songs.length ? <Mosaic songs={ids(songs)} name="Favorites" /> : <span class="cover" />}<span class="badge"><Icon name="loved" /></span></span>} play={songs.length ? () => M.put(M.favorites, ids(songs)) : undefined} />
+/** Opens the playlist. The button at its end plays it. */
+function PlayedRow({ list: l }: { list: M.List }) {
+  const on = M.isOn('playlist', l.id), plays = on && M.player.playing.value
+  return <div class={on ? 'played-row now' : 'played-row'} onContextMenu={(e) => showMenu(l.name, listItems(l), e)}><a href={href('playlist', l.id)}><Mosaic songs={l.songs} name={l.name} size={160} /><span class="names"><span class="title">{on && <Bars still={!plays} />}<span>{l.name}</span></span><span class="artist">{sum(M.songsOf(l))}</span></span></a>
+    <button type="button" class="disc" disabled={!l.songs.length} aria-label={`${plays ? 'Pause' : 'Play'} ${l.name}`} onClick={() => (on ? M.toggle() : M.put(M.listSource(l), l.songs))}><Icon name={plays ? 'pause' : 'play'} /></button></div>
+}
+type ListSort = 'name' | 'played' | 'changed'
+const listSort = signal<ListSort>(recall('listSort', 'name'))
+function sortedLists(all: readonly M.List[], played: readonly M.List[]): M.List[] {
+  const named = [...all].sort((a, b) => byName(a.name, b.name))
+  // What the server doesn't know yet is the newest.
+  const time = (l: M.List) => (M.isWaiting(l) ? Infinity : Date.parse(l.server?.changed ?? '') || 0), at = (l: M.List) => { const i = played.findIndex((x) => x.id === l.id); return i < 0 ? Infinity : i }
+  const by = (f: (l: M.List) => number) => named.sort((a, b) => { const x = f(a), y = f(b); return x === y ? 0 : x - y })
+  return listSort.value === 'changed' ? by((l) => -time(l)) : listSort.value === 'played' ? by(at) : named
 }
 /** Every song with a heart, the last one given on top. */
 export function Favorites() {

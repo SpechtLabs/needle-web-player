@@ -189,6 +189,21 @@ check('playlists of other people stay out, and stay as they are', async () => {
   } finally { l.owner = 'demo'; await p.context().close() }
 })
 
+check('the playlists page: the last four, favorites, and the rest in the order chosen', async () => {
+  const p = await open()
+  for (const i of [1, 2, 3, 4, 5]) { await go(p, `/playlist/pl-${i}`); await p.getByRole('button', { name: 'Play', exact: true }).first().click(); await until('it plays', async () => (await p.evaluate(() => (window as never as Win).needle.player.playing.value))) }
+  await go(p, '/playlists')
+  const rows = p.locator('.played-row .title'), tiles = () => p.locator('.tiles .tile-title').allInnerTexts()
+  assert.deepEqual((await rows.allInnerTexts()).map((t) => t.trim()), ['Kitchen, loud', 'Trains, boats, lifts', 'Things to play for Dad', 'Sunday morning, slowly'])
+  await p.locator('.hero', { hasText: 'Favorites' }).getByRole('button', { name: 'Play Favorites' }).waitFor()
+  assert.deepEqual(await tiles(), ['Added this year', 'Drive to the coast'])
+  await p.getByLabel('Sort by').selectOption('played'); assert.deepEqual(await tiles(), ['Drive to the coast', 'Added this year'])
+  await p.reload(); await p.locator('.tiles').waitFor(); assert.deepEqual(await tiles(), ['Drive to the coast', 'Added this year'])
+  await p.getByRole('button', { name: 'Play Sunday morning, slowly' }).click()
+  await until('it moves to the top', async () => (await rows.first().innerText()).trim() === 'Sunday morning, slowly')
+  await p.context().close()
+})
+
 check('songs that run into each other', async () => {
   const p = await open('laptop', '/album/al-20')
   await p.evaluate(() => {
