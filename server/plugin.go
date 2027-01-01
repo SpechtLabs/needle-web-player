@@ -23,10 +23,13 @@ var (
 	errAway    = errors.New("the plugin isn't connected")
 	errGone    = errors.New("no such playlist")
 	errRefused = errors.New("refused by Navidrome")
+	errFailed  = errors.New("not done by Navidrome")
 )
 
-// A playlist of tens of thousands of songs fits.
-const maxWord = 4 << 20
+// The plugin sends no playlist of more than 50 000 songs, and that fits.
+const maxWord = 8 << 20
+
+const tooLarge = "large"
 
 type person struct {
 	User string `json:"user"`
@@ -52,7 +55,7 @@ type content struct {
 	Songs   []string `json:"songs"`
 }
 
-// word is what the plugin says: who it may act for, or the answer to a wish.
+// word is what the plugin says: whom it may act for, or the answer to another wish.
 type word struct {
 	ID       string   `json:"id"`
 	Error    string   `json:"error"`
@@ -63,18 +66,21 @@ type word struct {
 type plugin struct {
 	token string
 	log   *slog.Logger
-	// patience is how long it may stay silent, limit how long an answer may take.
-	patience, limit time.Duration
+	// beat is how often it's asked for the people, patience how long it may stay silent, limit how long an answer may take.
+	// Navidrome ends a plugin's work after 30 seconds, so nothing is done any more that was given up here.
+	beat, patience, limit time.Duration
 
-	mu      sync.Mutex
-	conn    *websocket.Conn
+	mu   sync.Mutex
+	conn *websocket.Conn
+	// over is closed with the connection.
+	over    chan struct{}
 	people  []person
 	waiting map[string]chan word
 	count   int
 }
 
 func newPlugin(token string, log *slog.Logger) *plugin {
-	return &plugin{token: token, log: log, patience: 30 * time.Second, limit: 15 * time.Second, waiting: map[string]chan word{}}
+	return &plugin{token: token, log: log, beat: 10 * time.Second, patience: 50 * time.Second, limit: 35 * time.Second, waiting: map[string]chan word{}}
 }
 
 func (p *plugin) connect(w http.ResponseWriter, r *http.Request) {
@@ -92,20 +98,39 @@ func (p *plugin) connect(w http.ResponseWriter, r *http.Request) {
 	}
 	c.SetReadLimit(maxWord)
 	p.mu.Lock()
-	old := p.conn
-	p.conn, p.people = c, nil
+	old, over := p.conn, make(chan struct{})
+	p.conn, p.over, p.people = c, over, nil
 	p.mu.Unlock()
 	if old != nil {
 		_ = old.CloseNow()
 	}
 	p.log.Info("the plugin is connected")
+	go keepAsking(context.WithoutCancel(r.Context()), c, over, p.beat)
 	err = p.listen(r.Context(), c)
 	_ = c.CloseNow()
+	close(over)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.conn == c {
 		p.conn, p.people = nil, nil
 		p.log.Warn("the plugin is gone", "why", err.Error())
+	}
+}
+
+// keepAsking wants to know who was chosen, at once and then again and again. So both ends know that the other one is there.
+func keepAsking(ctx context.Context, c *websocket.Conn, over <-chan struct{}, beat time.Duration) {
+	for {
+		once, cancel := context.WithTimeout(ctx, beat)
+		err := c.Write(once, websocket.MessageText, []byte(`{"id":"people","do":"people"}`))
+		cancel()
+		if err != nil {
+			return
+		}
+		select {
+		case <-over:
+			return
+		case <-time.After(beat):
+		}
 	}
 }
 
@@ -122,8 +147,10 @@ func (p *plugin) listen(ctx context.Context, c *websocket.Conn) error {
 			return errors.New("can't read what it says")
 		}
 		p.mu.Lock()
-		if said.ID == "" {
-			p.people = said.People
+		if said.People != nil {
+			if p.conn == c {
+				p.people = said.People
+			}
 		} else if to := p.waiting[said.ID]; to != nil {
 			delete(p.waiting, said.ID)
 			to <- said
@@ -144,7 +171,7 @@ func (p *plugin) named(user string) (person, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, x := range p.people {
-		if strings.EqualFold(x.User, user) {
+		if small(x.User) == small(user) {
 			return x, true
 		}
 	}
@@ -154,7 +181,7 @@ func (p *plugin) named(user string) (person, bool) {
 func (p *plugin) ask(ctx context.Context, x wish) (*content, error) {
 	to := make(chan word, 1)
 	p.mu.Lock()
-	c := p.conn
+	c, over := p.conn, p.over
 	p.count++
 	x.ID = strconv.Itoa(p.count)
 	if c != nil {
@@ -189,14 +216,30 @@ func (p *plugin) ask(ctx context.Context, x wish) (*content, error) {
 		switch {
 		case said.Error == "gone":
 			return nil, errGone
+		case said.Error == tooLarge:
+			return nil, errRefused
 		case said.Error != "" || said.Playlist == nil:
 			p.log.Warn("the plugin couldn't do it", "do", x.Do, "why", said.Error)
-			return nil, errRefused
-		case !strings.EqualFold(said.Playlist.Owner, x.User):
+			return nil, errFailed
+		case small(said.Playlist.Owner) != small(x.User):
 			return nil, errGone
 		}
 		return said.Playlist, nil
+	case <-over:
+		return nil, errAway
 	case <-ctx.Done():
+		// It hangs. The next one shouldn't have to find that out again.
+		_ = c.CloseNow()
 		return nil, errAway
 	}
+}
+
+// small is a name as Navidrome compares them: only A to Z are the same as a to z.
+func small(name string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, name)
 }

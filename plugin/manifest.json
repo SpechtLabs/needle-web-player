@@ -26,6 +26,7 @@
     "subsonicapi": { "reason": "Reads shared playlists and changes them, in the name of their owner" },
     "users": { "reason": "Acts only for the people you choose here. Choose those who share their playlists" },
     "websocket": { "reason": "Connects to needle's server, at the address you enter", "requiredHosts": ["*"] },
+    "cache": { "reason": "Remembers for a moment that the connection is alive" },
     "scheduler": { "reason": "Connects again when the connection was lost" }
   }
 }

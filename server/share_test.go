@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -29,7 +30,9 @@ type house struct {
 	mu    sync.Mutex
 	lists map[string]*content
 	asked []wish
-	leave context.CancelFunc
+	// broken is what Navidrome says to everything.
+	broken string
+	leave  context.CancelFunc
 }
 
 func newHouse(t *testing.T, folder string, loud ...string) *house {
@@ -72,14 +75,17 @@ func (h *house) plug() {
 		h.t.Fatal(err)
 	}
 	h.leave = leave
-	_ = c.Write(ctx, websocket.MessageText, []byte(`{"people":[{"user":"Ben","name":"Ben Example"}]}`))
 	go func() {
 		for {
 			_, raw, err := c.Read(ctx)
 			if err != nil {
 				return
 			}
-			out, _ := json.Marshal(h.does(raw))
+			said := h.does(raw)
+			if said.Error == "silent" {
+				continue
+			}
+			out, _ := json.Marshal(said)
 			_ = c.Write(ctx, websocket.MessageText, out)
 		}
 	}()
@@ -97,7 +103,13 @@ func (h *house) does(raw []byte) word {
 	defer h.mu.Unlock()
 	var w wish
 	_ = json.Unmarshal(raw, &w)
+	if w.Do == "people" {
+		return word{ID: w.ID, People: []person{{"Ben", "Ben Example"}}}
+	}
 	h.asked = append(h.asked, w)
+	if h.broken != "" {
+		return word{ID: w.ID, Error: h.broken}
+	}
 	p := h.lists[w.Playlist]
 	if p == nil || p.Owner != w.User {
 		return word{ID: w.ID, Error: "gone"}
@@ -121,8 +133,8 @@ func (h *house) owner(songs ...string) {
 	h.mu.Lock()
 	h.lists["loud"].Songs = songs
 	h.mu.Unlock()
-	h.h.sharing.mu.Lock()
-	defer h.h.sharing.mu.Unlock()
+	h.h.sharing.turn <- struct{}{}
+	defer h.h.sharing.done()
 	for _, x := range h.h.sharing.shares {
 		x.at = time.Time{}
 	}
@@ -205,7 +217,17 @@ func TestSharedPlaylistStaysInStep(t *testing.T) {
 	h.same(h.do(200, "anna", `{"do":"remove","playlist":"loud","songs":["a"],"index":5}`).Theirs[0].Songs, []string{"e", "a", "b"})
 	h.do(403, "anna", `{"do":"remove","playlist":"loud","songs":["a"],"index":1}`)
 	h.do(409, "anna", `{"do":"remove","playlist":"loud","songs":["d"],"index":1}`)
-	// The owner took her song out, and puts it in himself.
+	// The file of her song is away for a while. It's still hers when it's back.
+	h.owner("b")
+	if m := h.get("ben").Mine[0]; m.With[0].Added != 0 || len(m.By) != 0 {
+		t.Fatalf("%+v", m)
+	}
+	h.owner("b", "e")
+	h.same(h.get("anna").Theirs[0].By, []string{"", "anna"})
+	// After a month it isn't.
+	h.owner("b")
+	h.get("ben")
+	h.h.sharing.shares[0].Added[0].Missing = time.Now().Add(-rememberFor - time.Hour)
 	h.owner("b")
 	h.get("ben")
 	h.owner("b", "e")
@@ -318,6 +340,74 @@ func TestSharesSurviveARestart(t *testing.T) {
 	}
 	if _, err := newSharing(folder, slog.Default()); err == nil {
 		t.Fatal("a damaged file counts as an empty one")
+	}
+}
+
+// Nobody can keep the others from their playlists, and what was done is never said to have failed.
+func TestSharingWhenSomethingIsSlowOrBroken(t *testing.T) {
+	h := newHouse(t, t.TempDir(), "a", "b")
+	h.do(200, "ben", `{"do":"share","playlist":"loud","with":"anna","role":"add"}`)
+
+	// Somebody begins a wish and never ends it.
+	c, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", strings.TrimPrefix(h.url, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	_, _ = io.WriteString(c, "POST /shares HTTP/1.1\r\nHost: x\r\n"+header+": jonas\r\nX-Needle: 1\r\nContent-Length: 100\r\n\r\n{")
+	time.Sleep(50 * time.Millisecond)
+	begun := time.Now()
+	if len(h.get("anna").Theirs) != 1 || time.Since(begun) > time.Second {
+		t.Fatal("one slow person keeps the others waiting")
+	}
+
+	// Navidrome has a bad moment. What was known stays, and nothing counts as added.
+	say := func(s string) { h.mu.Lock(); h.broken = s; h.mu.Unlock() }
+	say("database is locked")
+	h.h.sharing.shares[0].at = time.Time{}
+	if len(h.get("anna").Theirs) != 1 {
+		t.Fatal("a passing error makes a playlist vanish")
+	}
+	h.do(503, "anna", `{"do":"add","playlist":"loud","songs":["x"]}`)
+	if n := len(h.h.sharing.shares[0].Added); n != 0 {
+		t.Fatal("it remembers a song that isn't there", n)
+	}
+
+	// A plugin that hangs is found out once, and then everybody hears at once that it's away.
+	h.h.sharing.plugin.limit = 50 * time.Millisecond
+	say("silent")
+	h.do(503, "anna", `{"do":"add","playlist":"loud","songs":["x"]}`)
+	for range 200 {
+		if h.h.sharing.plugin.chosen() == nil {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	say("")
+	h.do(202, "ben", `{"do":"stop","playlist":"loud","with":"anna"}`)
+	h.plug()
+	if len(h.get("anna").Theirs) != 0 {
+		t.Fatal("it was stopped")
+	}
+}
+
+// The plugin goes away in the middle of a question.
+func TestPluginGoesWhileItsAsked(t *testing.T) {
+	h := newHouse(t, t.TempDir(), "a")
+	h.mu.Lock()
+	h.broken = "silent"
+	h.mu.Unlock()
+	time.AfterFunc(50*time.Millisecond, h.leave)
+	begun := time.Now()
+	h.do(503, "ben", `{"do":"share","playlist":"loud","with":"anna","role":"add"}`)
+	if time.Since(begun) > 3*time.Second {
+		t.Fatal("it waits for somebody who's gone", time.Since(begun))
+	}
+}
+
+func TestNamesAreThoseOfNavidrome(t *testing.T) {
+	if small("ÄNNA Ben") != "Änna ben" {
+		t.Fatal(small("ÄNNA Ben"))
 	}
 }
 

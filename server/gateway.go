@@ -315,7 +315,7 @@ func (a *reply) end() error {
 	case "":
 		return &trouble{codeFailed, "the answer broke off"}
 	case "model_context_window_exceeded":
-		return &trouble{"large", "the library doesn't fit"}
+		return &trouble{tooLarge, "the library doesn't fit"}
 	}
 	a.lines.end()
 	return nil
@@ -396,7 +396,7 @@ func (g *gateway) refusal(res *http.Response) error {
 	case c == http.StatusTooManyRequests, c == 529:
 		return &trouble{"busy", why}
 	case c == http.StatusRequestEntityTooLarge:
-		return &trouble{"large", why}
+		return &trouble{tooLarge, why}
 	case c == http.StatusUnauthorized, c == http.StatusForbidden, c == http.StatusNotFound, c == http.StatusBadGateway, c == http.StatusServiceUnavailable, c == http.StatusGatewayTimeout:
 		g.doubt()
 		return &trouble{codeAway, why}

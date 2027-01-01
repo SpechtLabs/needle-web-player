@@ -142,9 +142,13 @@ export interface Shares {
 export const noShares: Shares = { canShare: false, people: [], mine: [], theirs: [] }
 export type ShareWish = { playlist: string } & ({ do: 'share'; with: string; role: Role } | { do: 'stop'; with: string } | { do: 'leave' | 'seen' } | { do: 'add'; songs: readonly string[] } | { do: 'remove'; songs: readonly string[]; index: number })
 /** Asks the page's own server, which answers with everything as it is then. One that can't share says so with "gone". */
-export async function shares(wish?: ShareWish): Promise<Shares> {
+export async function shares(): Promise<Shares>
+/** Null if it was done and the server can't say right now how things are. */
+export async function shares(wish: ShareWish): Promise<Shares | null>
+export async function shares(wish?: ShareWish): Promise<Shares | null> {
   let r: Response
-  try { r = await fetch('shares', wish ? { method: 'POST', headers: { 'X-Needle': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(wish) } : {}) } catch { throw new ApiError('offline', "The server can't be reached.") }
+  try { r = await fetch('shares', wish ? { method: 'POST', headers: { 'X-Needle': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(wish), signal: AbortSignal.timeout(45000) } : { signal: AbortSignal.timeout(15000) }) } catch { throw new ApiError('offline', "The server can't be reached.") }
+  if (r.status === 202) return null
   if (r.ok && r.headers.get('Content-Type')?.includes('json')) return r.json()
   throw new ApiError(r.ok || r.status === 404 ? 'gone' : r.status === 401 ? 'signedOut' : r.status >= 500 ? 'offline' : 'refused', "The server didn't do it.")
 }

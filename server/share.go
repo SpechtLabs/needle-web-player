@@ -14,7 +14,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -25,9 +24,14 @@ const (
 	listens = "listen"
 	adds    = "add"
 	// Everybody's needle asks every half minute, and all of them get the same answer for this long.
-	freshFor   = 10 * time.Second
-	maxAtOnce  = 1000
-	maxPeople  = 200
+	freshFor  = 10 * time.Second
+	maxAtOnce = 1000
+	maxPeople = 200
+	maxSongs  = 50_000
+	// A song whose file is away for a while comes back as what it was.
+	rememberFor = 30 * 24 * time.Hour
+	// Nobody waits longer for what somebody else is doing.
+	turnLimit  = 8 * time.Second
 	shareFile  = "shares.json"
 	pluginFile = "plugin-token"
 )
@@ -44,6 +48,8 @@ type member struct {
 type addition struct {
 	Song string `json:"song"`
 	By   string `json:"by"`
+	// Missing is since when the song isn't in the playlist. It was taken out, its file is away, or it's only just on its way in.
+	Missing time.Time `json:"missing,omitzero"`
 }
 
 type shared struct {
@@ -80,31 +86,66 @@ func (s *shared) by(songs []string) []string {
 	return out
 }
 
-// settle forgets additions whose song is no longer there. It says whether there were any.
+// settle notes which additions are there, and forgets those that have been missing for long. It says whether anything changed.
 func (s *shared) settle(c *content) bool {
 	n := map[string]int{}
 	for _, song := range c.Songs {
 		n[song]++
 	}
-	kept := make([]addition, 0, len(s.Added))
-	for _, a := range slices.Backward(s.Added) {
-		if n[a.Song] > 0 {
-			n[a.Song]--
-			kept = append(kept, a)
+	s.now, s.at = c, time.Now()
+	changed := false
+	for i, a := range slices.Backward(s.Added) {
+		there := n[a.Song] > 0
+		n[a.Song]--
+		if there != a.Missing.IsZero() {
+			changed = true
+			s.Added[i].Missing = time.Time{}
+			if !there {
+				s.Added[i].Missing = s.at
+			}
 		}
 	}
-	slices.Reverse(kept)
-	s.now, s.at = c, time.Now()
-	changed := len(kept) != len(s.Added)
-	s.Added = kept
-	return changed
+	kept := len(s.Added)
+	s.Added = slices.DeleteFunc(s.Added, func(a addition) bool { return !a.Missing.IsZero() && s.at.Sub(a.Missing) > rememberFor })
+	return changed || kept != len(s.Added)
+}
+
+// forget takes back additions that didn't happen.
+func (s *shared) forget(songs []string, by string) {
+	for _, song := range songs {
+		for i, a := range slices.Backward(s.Added) {
+			if a.Song == song && a.By == by && !a.Missing.IsZero() {
+				s.Added = slices.Delete(s.Added, i, i+1)
+				break
+			}
+		}
+	}
 }
 
 type sharing struct {
-	// mu is held while the plugin is asked too: two people who change one playlist take turns.
-	mu sync.Mutex
+	// turn holds one word while somebody has it. They have it while the plugin is asked too: two people who change one playlist
+	// do it one after the other.
+	turn chan struct{}
 	book
 }
+
+// enter waits for its turn, and not for long.
+func (s *sharing) enter(ctx context.Context) bool {
+	if s == nil {
+		return false
+	}
+	wait := time.NewTimer(turnLimit)
+	defer wait.Stop()
+	select {
+	case s.turn <- struct{}{}:
+		return true
+	case <-ctx.Done():
+	case <-wait.C:
+	}
+	return false
+}
+
+func (s *sharing) done() { <-s.turn }
 
 // book is what's remembered. Whoever uses it holds sharing's lock.
 type book struct {
@@ -130,7 +171,7 @@ func newSharing(folder string, log *slog.Logger) (*sharing, error) {
 	if err != nil {
 		return nil, errors.New("SHARE_DIR can't be used: " + err.Error())
 	}
-	s := &sharing{}
+	s := &sharing{turn: make(chan struct{}, 1)}
 	s.book = book{plugin: newPlugin(token, log), path: filepath.Join(folder, shareFile), log: log, people: map[string]string{}}
 	raw, err := os.ReadFile(s.path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -214,6 +255,9 @@ func (b *book) read(ctx context.Context, x *shared, patience time.Duration) (*co
 		b.drop(x)
 		return nil, errors.Join(err, b.save())
 	}
+	if errors.Is(err, errFailed) && x.now != nil && patience > 0 {
+		return x.now, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +326,7 @@ func (b *book) shown(ctx context.Context, me string) (*sharesShown, error) {
 		all[u] = true
 	}
 	for _, p := range b.plugin.chosen() {
-		all[strings.ToLower(p.User)] = true
+		all[small(p.User)] = true
 	}
 	for u := range all {
 		if u != me {
@@ -316,10 +360,13 @@ func (b *book) toOwner(x *shared) mineShown {
 		return mineShown{}
 	}
 	n := map[string]int{}
+	out := mineShown{Playlist: x.Playlist, By: []addition{}}
 	for _, a := range x.Added {
-		n[a.By]++
+		if a.Missing.IsZero() {
+			n[a.By]++
+			out.By = append(out.By, a)
+		}
 	}
-	out := mineShown{Playlist: x.Playlist, By: append([]addition{}, x.Added...)}
 	for _, w := range x.With {
 		out.With = append(out.With, memberShown{seenPerson{w.User, b.nameOf(w.User)}, w.Role, n[w.User]})
 	}
@@ -362,7 +409,7 @@ var (
 )
 
 func (b *book) act(ctx context.Context, me string, d shareWish) error {
-	d.With = strings.ToLower(d.With)
+	d.With = small(d.With)
 	if !isID.MatchString(d.Playlist) || len(d.Songs) > maxAtOnce || slices.ContainsFunc(d.Songs, func(x string) bool { return !isID.MatchString(x) }) {
 		return errWrong
 	}
@@ -456,9 +503,25 @@ func (b *book) add(ctx context.Context, me string, x *shared, songs []string) er
 	if err != nil || x == nil {
 		return err
 	}
+	if len(before.Songs)+len(songs) > maxSongs {
+		return errWrong
+	}
+	// Written down first. If something breaks in between, the songs are still theirs once they turn up.
+	now := time.Now()
+	for _, song := range songs {
+		x.Added = append(x.Added, addition{song, me, now})
+	}
+	if err := b.save(); err != nil {
+		x.forget(songs, me)
+		return err
+	}
 	c, err := b.plugin.ask(ctx, wish{Do: "add", User: x.Owner, Playlist: x.Playlist, Songs: songs})
 	if err != nil {
 		x.at = time.Time{}
+		if !errors.Is(err, errAway) {
+			x.forget(songs, me)
+			return errors.Join(err, b.save())
+		}
 		return err
 	}
 	// Navidrome leaves out songs it doesn't know.
@@ -469,12 +532,7 @@ func (b *book) add(ctx context.Context, me string, x *shared, songs []string) er
 	for _, song := range before.Songs {
 		more[song]--
 	}
-	for _, song := range songs {
-		if more[song] > 0 {
-			more[song]--
-			x.Added = append(x.Added, addition{song, me})
-		}
-	}
+	x.forget(slices.DeleteFunc(slices.Clone(songs), func(song string) bool { more[song]--; return more[song] >= 0 }), me)
 	x.settle(c)
 	return b.save()
 }
@@ -507,7 +565,7 @@ func (b *book) remove(ctx context.Context, me string, x *shared, song string, in
 		return err
 	}
 	for i, a := range slices.Backward(x.Added) {
-		if a.Song == song && a.By == me {
+		if a.Song == song && a.By == me && a.Missing.IsZero() {
 			x.Added = slices.Delete(x.Added, i, i+1)
 			break
 		}
@@ -518,24 +576,19 @@ func (b *book) remove(ctx context.Context, me string, x *shared, song string, in
 
 // MARK: handlers
 
-func (h *handler) shareAsk(w http.ResponseWriter, r *http.Request) {
-	h.withShares(w, r, func(string) error { return nil })
-}
+func (h *handler) shareAsk(w http.ResponseWriter, r *http.Request) { h.withShares(w, r, nil) }
 
 func (h *handler) shareDo(w http.ResponseWriter, r *http.Request) {
-	h.withShares(w, r, func(me string) error {
+	h.withShares(w, r, func() (*shareWish, error) {
 		var d shareWish
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&d) != nil {
-			return errWrong
-		}
-		return h.sharing.act(r.Context(), me, d)
+		return &d, json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&d)
 	})
 }
 
-// withShares finds out who asks, does what they want, and answers with all that they share then.
-func (h *handler) withShares(w http.ResponseWriter, r *http.Request, do func(me string) error) {
-	s := h.sharing
-	if s == nil {
+// withShares finds out who asks, does what they want, and answers with all that they share then. Nobody has their turn while
+// something comes in or goes out: that can take as long as the other end likes.
+func (h *handler) withShares(w http.ResponseWriter, r *http.Request, want func() (*shareWish, error)) {
+	if h.sharing == nil {
 		refuse(w, http.StatusNotFound, "this server doesn't share playlists")
 		return
 	}
@@ -543,24 +596,28 @@ func (h *handler) withShares(w http.ResponseWriter, r *http.Request, do func(me 
 	if !ok {
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.people[me] == "" && len(s.people) < maxPeople {
-		s.people[me] = name
-		if err := s.save(); err != nil {
-			s.log.Error("can't remember who shares what", "why", err.Error())
+	var d *shareWish
+	if want != nil {
+		var err error
+		if d, err = want(); err != nil {
+			refuse(w, http.StatusBadRequest, errWrong.Error())
+			return
 		}
 	}
-	err := do(me)
-	var all *sharesShown
-	if err == nil {
-		all, err = s.shown(r.Context(), me)
+	if !h.sharing.enter(r.Context()) {
+		refuse(w, http.StatusServiceUnavailable, "busy")
+		return
 	}
+	all, did, err := h.sharing.serve(r.Context(), me, name, d)
+	h.sharing.done()
 	switch {
-	case err == nil && s.plugin.chosen() == nil, errors.Is(err, errAway):
-		refuse(w, http.StatusServiceUnavailable, errAway.Error())
 	case err == nil:
 		answer(w, all)
+	case did:
+		// It's done, and only the lists can't be read right now.
+		w.WriteHeader(http.StatusAccepted)
+	case errors.Is(err, errAway), errors.Is(err, errFailed):
+		refuse(w, http.StatusServiceUnavailable, err.Error())
 	case errors.Is(err, errWrong):
 		refuse(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, errNotYou), errors.Is(err, errRefused):
@@ -570,7 +627,28 @@ func (h *handler) withShares(w http.ResponseWriter, r *http.Request, do func(me 
 	case errors.Is(err, errGone):
 		refuse(w, http.StatusNotFound, errGone.Error())
 	default:
-		s.log.Error("can't remember who shares what", "why", err.Error())
+		h.sharing.log.Error("can't remember who shares what", "why", err.Error())
 		refuse(w, http.StatusInternalServerError, "the server can't remember that")
 	}
+}
+
+// serve says whether the wish was carried out, also if there's an error afterwards.
+func (b *book) serve(ctx context.Context, me, name string, d *shareWish) (all *sharesShown, did bool, err error) {
+	if b.people[me] == "" && len(b.people) < maxPeople {
+		b.people[me] = name
+		if err := b.save(); err != nil {
+			b.log.Error("can't remember who shares what", "why", err.Error())
+		}
+	}
+	if d != nil {
+		if err := b.act(ctx, me, *d); err != nil {
+			return nil, false, err
+		}
+		did = true
+	}
+	if b.plugin.chosen() == nil {
+		return nil, did, errAway
+	}
+	all, err = b.shown(ctx, me)
+	return all, did, err
 }

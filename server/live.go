@@ -287,7 +287,7 @@ func (h *handler) liveUser(w http.ResponseWriter, r *http.Request) (user, name s
 	}
 	if h.userHeader != "" {
 		if u := r.Header.Get(h.userHeader); u != "" {
-			return strings.ToLower(u), u, true
+			return small(u), u, true
 		}
 	}
 	s, ok := readSession(r)
@@ -303,7 +303,7 @@ func (h *handler) liveUser(w http.ResponseWriter, r *http.Request) (user, name s
 		refuse(w, http.StatusUnauthorized, "not signed in")
 		return "", "", false
 	}
-	return strings.ToLower(s.User), s.User, true
+	return small(s.User), s.User, true
 }
 
 func (h *handler) fits(ctx context.Context, s session) (bool, error) {

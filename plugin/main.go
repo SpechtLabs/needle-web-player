@@ -33,17 +33,20 @@ func init() {
 
 func main() {}
 
+// needle's server asks something every ten seconds, so a connection that's silent for longer is lost.
+const silence = 35
+
 func (plugin) OnInit() error {
-	if hello() != nil {
-		connect()
-	}
+	connect()
 	// Navidrome doesn't open a lost connection again by itself.
-	_, err := host.SchedulerScheduleRecurring("@every 5s", "hello", "hello")
+	_, err := host.SchedulerScheduleRecurring("@every 5s", "look", "look")
 	return err
 }
 
+// OnCallback only looks and never sends. Two words on their way at once would break the connection, and the answers below go out
+// one after the other.
 func (plugin) OnCallback(scheduler.SchedulerCallbackRequest) error {
-	if hello() != nil {
+	if heard, err := host.CacheHas(line); err == nil && !heard {
 		connect()
 	}
 	return nil
@@ -61,12 +64,14 @@ func connect() {
 	if u.Scheme == "" {
 		u.Scheme = "ws"
 	}
+	// One that's only silent is still there.
+	_ = host.WebSocketCloseConnection(line, 1000, "")
 	if _, err := host.WebSocketConnect(u.JoinPath("plugin").String(), map[string]string{"Authorization": "Bearer " + strings.TrimSpace(token)}, line); err != nil {
 		pdk.Log(pdk.LogWarn, "needle's server doesn't answer: "+err.Error())
 		return
 	}
+	_ = host.CacheSetInt(line, 1, silence)
 	pdk.Log(pdk.LogInfo, "connected to needle's server")
-	_ = hello()
 }
 
 type person struct {
@@ -74,17 +79,17 @@ type person struct {
 	Name string `json:"name"`
 }
 
-// hello tells needle's server whom an admin chose, and that this is still here.
-func hello() error {
+// chosen are those an admin chose for this plugin.
+func chosen() ([]person, error) {
 	all, err := host.UsersGetUsers()
 	if err != nil {
-		pdk.Log(pdk.LogWarn, "can't read who was chosen: "+err.Error())
+		return nil, err
 	}
 	people := make([]person, 0, len(all))
 	for _, u := range all {
 		people = append(people, person{u.UserName, u.Name})
 	}
-	return say(map[string]any{"people": people})
+	return people, nil
 }
 
 func say(v any) error {
@@ -112,18 +117,29 @@ type content struct {
 	Songs   []string `json:"songs"`
 }
 
-var errGone = errors.New("gone")
+// maxSongs is where a playlist becomes too large to be sent around every half minute.
+const maxSongs = 50_000
+
+var (
+	errGone  = errors.New("gone")
+	errLarge = errors.New("large")
+)
 
 func (plugin) OnTextMessage(r websocket.OnTextMessageRequest) error {
 	var w wish
 	if err := json.Unmarshal([]byte(r.Message), &w); err != nil || w.ID == "" {
 		return nil
 	}
+	_ = host.CacheSetInt(line, 1, silence)
 	out := map[string]any{"id": w.ID}
-	if c, err := do(w); err != nil {
-		out["error"] = err.Error()
+	var err error
+	if w.Do == "people" {
+		out["people"], err = chosen()
 	} else {
-		out["playlist"] = c
+		out["playlist"], err = do(w)
+	}
+	if err != nil {
+		out = map[string]any{"id": w.ID, "error": err.Error()}
 	}
 	return say(out)
 }
@@ -141,6 +157,9 @@ func do(w wish) (*content, error) {
 	case "add":
 		if len(w.Songs) == 0 {
 			return nil, errors.New("no songs")
+		}
+		if len(c.Songs)+len(w.Songs) > maxSongs {
+			return nil, errLarge
 		}
 		change["songIdToAdd"] = w.Songs
 	case "remove":
@@ -172,6 +191,9 @@ func read(w wish) (*content, error) {
 	}
 	if !strings.EqualFold(p.Owner, w.User) {
 		return nil, errGone
+	}
+	if len(p.Entry) > maxSongs {
+		return nil, errLarge
 	}
 	c := &content{p.Owner, p.Name, p.Comment, p.Changed, make([]string, 0, len(p.Entry))}
 	for _, e := range p.Entry {
@@ -212,10 +234,12 @@ func call(name, user string, params url.Values, playlist any) error {
 
 func (plugin) OnClose(r websocket.OnCloseRequest) error {
 	pdk.Log(pdk.LogWarn, "the connection to needle's server ended: "+r.Reason)
+	_ = host.CacheRemove(line)
 	return nil
 }
 
 func (plugin) OnError(r websocket.OnErrorRequest) error {
 	pdk.Log(pdk.LogWarn, "the connection to needle's server broke: "+r.Error)
+	_ = host.CacheRemove(line)
 	return nil
 }
