@@ -76,10 +76,10 @@ export function Home() {
     {top ? <Hero label={top.id === last ? 'Last played' : 'Start here'} title={top.name} songs={top.songs} source={M.listSource(top)} />
       : <section class="first"><h2 class="big">Make your first playlist</h2><p>Give it a name, then type the songs you want in it.</p><div class="buttons"><Button main icon="plus" onClick={() => beginList()}>New playlist</Button><Button icon="shuffle" onClick={() => M.shuffle({ kind: 'songs', id: '', title: 'all songs' }, ids(lib.songs))}>Shuffle all</Button>{canCompose.value && <Button icon="write" onClick={() => openDescribe()}>Describe one</Button>}</div></section>}
     <HomeLine />
-    {songs.length > 0 && <Shelf title="Picked for today" under={knows ? 'From what you play, love and collect' : 'Play a few songs, and these will fit you better'} play={() => M.put(M.mix, ids(songs))}>
+    {songs.length > 0 && <Shelf title="Picked for today" under={knows ? 'From what you play, love and collect' : 'Play a few songs, and these will fit you better'} plays={M.plays(M.mix)} play={() => M.playOrPause(M.mix, ids(songs))}>
       <Rail songs label="Picked for today">{mixed.map(({ song, reason }, i) => <SmallSong key={song.id} song={song} note={said(reason, knows)} play={() => M.put(M.mix, ids(songs), i)} />)}</Rail></Shelf>}
     {tiles.length > 0 && <Shelf title="Played lately"><Rail label="Played lately">{tiles}</Rail></Shelf>}
-    {loved.length > 0 && <Shelf title="Favorites" all="favorites" play={() => M.put(M.favorites, ids(loved))}><Rail songs label="Favorites">{loved.slice(0, 12).map((s, i) => <SmallSong key={s.id} song={s} play={() => M.put(M.favorites, ids(loved), i)} />)}</Rail></Shelf>}
+    {loved.length > 0 && <Shelf title="Favorites" all="favorites" plays={M.plays(M.favorites)} play={() => M.playOrPause(M.favorites, ids(loved))}><Rail songs label="Favorites">{loved.slice(0, 12).map((s, i) => <SmallSong key={s.id} song={s} play={() => M.put(M.favorites, ids(loved), i)} />)}</Rail></Shelf>}
     {albums.length > 2 && <Shelf title="Hardly played yet" under={knows ? 'The ones closest to what you like first' : undefined}><Rail label="Hardly played yet">{albums.map(({ album, reason }) => <AlbumTile key={album.id} album={album} note={said(reason, knows)} />)}</Rail></Shelf>}
     {news.length > 0 && <Shelf title="New in your library" all="albums"><Rail label="New in your library">{news.map((a) => <AlbumTile key={a.id} album={a} />)}</Rail></Shelf>}
   </Scroll>
@@ -96,15 +96,15 @@ function said(r: Reason, knows: boolean): string | undefined {
   }
 }
 function Hero({ label, title, songs, source }: { label: ComponentChildren; title: string; songs: readonly string[]; source: Parameters<typeof M.put>[0] }) {
-  const covers = coversOf(songs, 4), g = groundOf(covers[0] ?? ''), on = M.isOn(source.kind, source.id), plays = on && M.player.playing.value
+  const covers = coversOf(songs, 4), g = groundOf(covers[0] ?? ''), on = M.isOn(source.kind, source.id), plays = M.plays(source)
   return <section class={`hero ${g.class}`} style={g.style}>
     <a class="hero-art" href={href(source.kind as Page, source.id)} tabIndex={-1} aria-hidden="true">{(covers.length === 4 ? covers : covers.slice(0, 1)).map((c) => <Cover key={c} id={c} size={480} eager />)}</a>
     <div class="hero-names"><p>{on ? 'On now' : label}</p><h2 class="big"><a href={href(source.kind as Page, source.id)}>{title}</a></h2><p class="meta">{sum(M.songsOf({ songs }))}</p></div>
-    <button type="button" class="disc" aria-label={plays ? 'Pause' : `Play ${title}`} onClick={() => (on ? M.toggle() : M.put(source, songs))}><Icon name={plays ? 'pause' : 'play'} /></button>
+    <button type="button" class="disc" aria-label={plays ? 'Pause' : `Play ${title}`} onClick={() => M.playOrPause(source, songs)}><Icon name={plays ? 'pause' : 'play'} /></button>
   </section>
 }
-const Shelf = ({ title, all, under, play, children }: { title: string; all?: Page; under?: string; play?: () => void; children: ComponentChildren }) => <section class="shelf">
-  <header><div><h2>{all ? <a href={href(all)}>{title}<Icon name="right" /></a> : title}</h2>{under && <p>{under}</p>}</div>{play && <button type="button" class="disc" aria-label={`Play ${title}`} onClick={play}><Icon name="play" /></button>}</header>{children}</section>
+const Shelf = ({ title, all, under, play, plays, children }: { title: string; all?: Page; under?: string; play?: () => void; plays?: boolean; children: ComponentChildren }) => <section class="shelf">
+  <header><div><h2>{all ? <a href={href(all)}>{title}<Icon name="right" /></a> : title}</h2>{under && <p>{under}</p>}</div>{play && <button type="button" class="disc" aria-label={plays ? 'Pause' : `Play ${title}`} onClick={play}><Icon name={plays ? 'pause' : 'play'} /></button>}</header>{children}</section>
 /** A row that goes on past the edge. A finger or a trackpad pushes it, and a mouse gets buttons. */
 function Rail({ songs, label, children }: { songs?: boolean; label: string; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null), [ends, set] = useState({ start: true, end: true })
@@ -161,7 +161,7 @@ export function Favorites() {
   return <Scroll>
     <SleeveHead title="Favorites" meta={songs.length ? sum(songs) : 'Nothing here yet'} cover={coversOf(all, 1)[0] ?? ''} art={<Mosaic songs={all} name="Favorites" />}
       more={songs.length ? (e) => showMenu('Favorites', [{ label: 'Play next', act: () => M.playNext(all) }, { label: 'Add to queue', act: () => M.addToQueue(all) }, listsItem(all)], e) : undefined}>
-      <PlayButtons empty={!songs.length} play={() => M.put(M.favorites, all)} mix={() => M.shuffle(M.favorites, all)} />
+      <PlayButtons empty={!songs.length} plays={M.plays(M.favorites)} play={() => M.playOrPause(M.favorites, all)} mix={() => M.shuffle(M.favorites, all)} />
     </SleeveHead>
     <div class="body">{songs.length ? <SongList rows={rows} label="Favorites" albums onOpen={(i) => M.put(M.favorites, all, i)} remove={(p) => M.love(place(p), false)} removes="Remove from Favorites" /> : <Note>Give a song a heart and it stands here.{shape.value === 'phone' ? '' : ' L does it for the one that plays.'}</Note>}</div>
   </Scroll>
@@ -207,7 +207,7 @@ export function PlaylistPage({ id }: { id: string }) {
     <Scroll>
       <SleeveHead title={l.name} by={sentence(l.comment)} shared={line} meta={sum(M.songsOf(l)) + (l.readOnly && !l.from ? " · Can't be changed here" : '')} cover={covers[0] ?? ''} art={<Mosaic songs={l.songs} name={l.name} />} more={(e) => showMenu(l.name, listItems(l), e)} share={(l.from || M.canShare(l)) && <IconButton icon="people" label={l.from ? `Shared by ${l.from.owner.name}` : M.sharedWith(l.id).length ? 'Sharing' : 'Share'} class="round" onClick={() => openShare(l.id)} />}
         rename={renaming.value === id ? { done: (name) => { renaming.value = ''; if (name) M.renameList(id, name) } } : null}>
-        <PlayButtons empty={!rows.length} play={() => M.put(source, l.songs)} mix={() => M.shuffle(source, l.songs)} />
+        <PlayButtons empty={!rows.length} plays={M.plays(source)} play={() => M.playOrPause(source, l.songs)} mix={() => M.shuffle(source, l.songs)} />
       </SleeveHead>
       <div class="body">
         {!rows.length && <Note>Empty. Songs you add stand here, in the order you add them.</Note>}
@@ -339,7 +339,7 @@ export function AlbumPage({ id }: { id: string }) {
   return <Scroll>
     <SleeveHead title={a.name} by={<a href={href('artist', a.artistId || a.artist)}>{a.artist}</a>} meta={[a.year || '', sum(a.songs)].filter(Boolean).join(' · ')} cover={a.cover} art={<Cover id={a.cover} name={a.name} size={480} eager />}
       more={(e) => showMenu(a.name, [{ label: 'Play next', act: () => M.playNext(all) }, { label: 'Add to queue', act: () => M.addToQueue(all) }, listsItem(all), { label: 'Go to artist', line: true, act: () => open('artist', a.artistId || a.artist) }], e)}>
-      <PlayButtons empty={!all.length} play={() => M.put(source, all)} mix={() => M.shuffle(source, all)} />
+      <PlayButtons empty={!all.length} plays={M.plays(source)} play={() => M.playOrPause(source, all)} mix={() => M.shuffle(source, all)} />
     </SleeveHead>
     <div class="body"><SongList rows={rows} label={`Songs on ${a.name}`} numbers="track" covers={false} hideArtist={a.artist} onOpen={(i) => M.put(source, all, i)} /></div>
   </Scroll>
@@ -348,7 +348,7 @@ export function ArtistPage({ id }: { id: string }) {
   const a = M.library.value.artist(id), songs = useMemo(() => a?.albums.flatMap((x) => x.songs) ?? [], [a]), rows = useMemo(() => toRows(songs), [songs])
   if (!a) return M.state.value === 'ready' ? <Scroll class="pad"><Head title="This artist isn't in your library" /></Scroll> : null
   const source = { kind: 'artist', id: a.id, title: a.name } as const
-  return <Scroll class="pad"><Head title={a.name} meta={`${count(a.albums.length, 'album')} · ${sum(songs)}`}><PlayButtons empty={!songs.length} play={() => M.put(source, ids(songs))} mix={() => M.shuffle(source, ids(songs))} /><IconButton icon="more" label={`Suggest ${a.name} more or less`} onClick={(e) => showMenu('Suggest', steerItems([], a), e)} /></Head>
+  return <Scroll class="pad"><Head title={a.name} meta={`${count(a.albums.length, 'album')} · ${sum(songs)}`}><PlayButtons empty={!songs.length} plays={M.plays(source)} play={() => M.playOrPause(source, ids(songs))} mix={() => M.shuffle(source, ids(songs))} /><IconButton icon="more" label={`Suggest ${a.name} more or less`} onClick={(e) => showMenu('Suggest', steerItems([], a), e)} /></Head>
     <div class="tiles">{a.albums.map((x) => <AlbumTile key={x.id} album={x} year />)}</div>
     <section class="shelf"><h2>Songs</h2><SongList rows={rows} label={`Songs by ${a.name}`} albums hideArtist={a.name} onOpen={(i) => M.put(source, ids(songs), i)} /></section></Scroll>
 }

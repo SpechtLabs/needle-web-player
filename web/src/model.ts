@@ -109,6 +109,9 @@ function begin(play = true) {
   if (s) own.load(s, play); else own.clear()
 }
 
+export const plays = (s: Q.Source) => isOn(s.kind, s.id) && player.playing.value
+/** What the large button of a page does: puts it on, and once it's on, pauses it and goes on where it was. */
+export const playOrPause = (s: Q.Source, songs: readonly string[]) => { if (isOn(s.kind, s.id)) toggle(); else put(s, songs) }
 export function put(source: Q.Source, songs: readonly string[], from = 0) {
   if (!songs.length) return
   change('Putting on', Q.put(queue.value, source, songs, from), queue.value.current !== null)
@@ -557,7 +560,8 @@ export function deleteList(id: string) {
 
 // MARK: shared playlists
 
-const me = () => user.value?.toLowerCase() ?? ''
+/** As Navidrome compares names: only A to Z are the same as a to z. */
+const me = () => user.value?.replace(/[A-Z]/g, (c) => c.toLowerCase()) ?? ''
 export const sharedWith = (id: string) => shares.value.mine.find((m) => m.playlist === id)?.with ?? []
 /** Whether this account may share this playlist. One that isn't on the server yet can't be. */
 export const canShare = (l: List) => shares.value.canShare && !l.from && !l.readOnly && !!l.server && !!l.songs
@@ -578,12 +582,18 @@ let askedShares = 0
 /** Says whether it worked, and tells people if it didn't. */
 async function shareDo(wish: api.ShareWish, failed: string): Promise<boolean> {
   const n = ++askedShares
-  try { const s = await api.shares(wish); if (n === askedShares) shares.value = s; return true } catch (e) {
+  try { const s = await api.shares(wish); if (n === askedShares) shares.value = s ?? without(shares.value, wish); return true } catch (e) {
     if (e instanceof api.ApiError && e.kind === 'signedOut') problem(e)
     else if (failed) say(e instanceof api.ApiError && e.kind === 'offline' ? `${failed} The server can't be reached right now.` : failed)
     void syncShares()
     return false
   }
+}
+/** What ended, while the server can't say how things are. */
+function without(s: api.Shares, w: api.ShareWish): api.Shares {
+  if (w.do === 'leave') return { ...s, theirs: s.theirs.filter((t) => t.playlist !== w.playlist) }
+  if (w.do === 'stop') return { ...s, mine: s.mine.map((m) => (m.playlist === w.playlist ? { ...m, with: m.with.filter((p) => p.user !== w.with) } : m)).filter((m) => m.with.length) }
+  return s
 }
 async function syncShares() {
   const n = askedShares
@@ -607,15 +617,18 @@ export const seen = (id: string) => shareDo({ do: 'seen', playlist: id }, '')
 async function addToTheirs(l: List, songs: readonly string[], to: string) {
   if (!(await shareDo({ do: 'add', playlist: l.id, songs }, `Not added${to}.`))) return
   mark(songs)
-  step('Adding', () => { void (async () => { for (const s of [...songs].reverse()) await shareDo({ do: 'remove', playlist: l.id, songs: [s], index: -1 }, '') })() })
+  step('Adding', () => { void (async () => { for (const s of [...songs].reverse()) if (!(await shareDo({ do: 'remove', playlist: l.id, songs: [s], index: -1 }, `Not taken back${to}.`))) return })() })
   say(songs.length === 1 ? `Added${to || ` for ${l.from!.owner.name} too`}` : `Added ${songs.length} songs${to}`, { undo: true })
 }
 /** Only the songs this account added go. */
 async function removeFromTheirs(l: List, places: ReadonlySet<number>) {
-  const own = [...places].filter((i) => isMineIn(l, i)).sort((a, b) => b - a), songs = own.map((i) => l.songs[i]!)
+  const own = [...places].filter((i) => isMineIn(l, i)).sort((a, b) => b - a)
   if (!own.length) { say(`Only ${l.from!.owner.name} can take that out`); return }
-  for (const i of own) if (!(await shareDo({ do: 'remove', playlist: l.id, songs: [l.songs[i]!], index: i }, 'Not removed.'))) return
-  step('Removing', () => { void shareDo({ do: 'add', playlist: l.id, songs: songs.reverse() }, '') })
+  const gone: string[] = []
+  let all = true
+  for (const i of own) { all = await shareDo({ do: 'remove', playlist: l.id, songs: [l.songs[i]!], index: i }, 'Not removed.'); if (!all) break; gone.unshift(l.songs[i]!) }
+  if (gone.length) step('Removing', () => { void shareDo({ do: 'add', playlist: l.id, songs: gone }, `Not put back into ${l.name}.`) })
+  if (!all) return
   say(`Removed ${count(own.length, 'song')}${own.length < places.size ? `. The others are ${l.from!.owner.name}'s` : ''}`, { undo: true })
 }
 
@@ -700,7 +713,8 @@ export async function start() {
   await enter(who)
 }
 export async function enter(name: string) {
-  if (recall('user', name) !== name) { forgetAll(); await wipe() }
+  // What's still on its way belongs to somebody else.
+  if (recall('user', name) !== name) { forgetAll(); askedShares++; shares.value = api.noShares; allLists.value = []; await wipe() }
   user.value = name; remember('user', name)
   const kept = await read<Kept>('library')
   if (kept?.user === name) {
@@ -736,7 +750,8 @@ export async function refresh() {
       void write('library', { user: user.value, scan: now, form, at, ...all } satisfies Kept)
     }
     isOffline.value = false
-    await Promise.all([exchange(), syncMarks(), syncShares()])
+    void syncShares()
+    await Promise.all([exchange(), syncMarks()])
     if (!isSignedOut()) state.value = 'ready'
   } catch (e) { problem(e) } finally { isRefreshing = false; hasLooked.value = true }
 }

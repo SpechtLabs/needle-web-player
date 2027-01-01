@@ -37,6 +37,18 @@ check('sign-in keeps no secret where a script could read it', async () => {
   await c.close()
 })
 
+check('the large button of a page pauses too', async () => {
+  const p = await open(), main = p.locator('.buttons .button.main').first(), sounds = () => p.evaluate(() => (window as never as Win).needle.player.playing.value)
+  for (const at of ['/playlist/pl-1', '/album/' + d.mock.song(d.mock.lists[0]!.songs[0]!.id)!.albumId, '/favorites']) {
+    await go(p, at); await until('Play', async () => (await main.innerText()) === 'Play')
+    await main.click(); await until('it plays', sounds); await until('Pause', async () => (await main.innerText()) === 'Pause')
+    const { now } = await queue(p)
+    await main.click(); await until('it pauses', async () => !(await sounds())); await until('Play again', async () => (await main.innerText()) === 'Play')
+    await main.click(); await until('it goes on', sounds); assert.equal((await queue(p)).now, now)
+  }
+  await p.close()
+})
+
 check('a shared playlist stays in step, and each side does only what it may', async () => {
   const mine = d.mock.lists.find((l) => l.name === 'Kitchen, loud')!, before = [...mine.songs], n = before.length
   const ben = await visit(b, d.url, 'laptop', false, {}, 'ben'), demo = await open()

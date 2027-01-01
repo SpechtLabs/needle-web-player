@@ -44,8 +44,8 @@ export function Button({ icon, children, onClick, main, disabled }: { icon?: Ico
 }
 
 /** What can be done with all of a page. */
-export const PlayButtons = ({ play, mix, empty }: { play: () => void; mix: () => void; empty: boolean }) => (
-  <div class="buttons"><Button icon="play" main onClick={play} disabled={empty}>Play</Button><Button icon="shuffle" onClick={mix} disabled={empty}>Shuffle</Button></div>
+export const PlayButtons = ({ play, mix, empty, plays }: { play: () => void; mix: () => void; empty: boolean; plays: boolean }) => (
+  <div class="buttons"><Button icon={plays ? 'pause' : 'play'} main onClick={play} disabled={empty}>{plays ? 'Pause' : 'Play'}</Button><Button icon="shuffle" onClick={mix} disabled={empty}>Shuffle</Button></div>
 )
 
 export function Transport({ big }: { big?: boolean }) {
