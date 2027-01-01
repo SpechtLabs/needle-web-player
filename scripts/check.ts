@@ -174,6 +174,21 @@ check('the queue keeps its order, and a found song is an interruption', async ()
   await p.context().close()
 })
 
+check('playlists of other people stay out, and stay as they are', async () => {
+  const l = d.mock.lists.find((x) => x.name === 'Kitchen, loud')!, before = [...l.songs], p = await open()
+  const shown = () => p.getByText('Kitchen, loud').count()
+  await until('it shows', async () => await shown() > 0)
+  l.owner = 'other'
+  try {
+    // The browser still has it from before.
+    await p.reload(); await p.getByText('Drive to the coast').first().waitFor()
+    await until('it goes', async () => await shown() === 0)
+    await p.reload(); await p.getByText('Drive to the coast').first().waitFor(); await new Promise((r) => setTimeout(r, 1500))
+    assert.equal(await shown(), 0)
+    assert.ok(d.mock.lists.includes(l)); assert.deepEqual(l.songs, before)
+  } finally { l.owner = 'demo'; await p.context().close() }
+})
+
 check('songs that run into each other', async () => {
   const p = await open('laptop', '/album/al-20')
   await p.evaluate(() => {
