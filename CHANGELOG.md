@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.9](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.8...v0.1.9) (2027-01-01)
+
+
+### Features
+
+* keep playlists that aren't saved in sight ([#29](https://github.com/SpechtLabs/needle-web-player/issues/29)) ([0017066](https://github.com/SpechtLabs/needle-web-player/commit/00170664b1e247a21a2d78e0f3d518feadb91935))
+
 ## [0.1.8](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.7...v0.1.8) (2027-01-01)
 
 
