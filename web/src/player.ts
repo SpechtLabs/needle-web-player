@@ -25,7 +25,7 @@ export class Player {
   private upNext: Song | null = null
   private handover = 0
   /** A song needs a moment from being told to play until it sounds. How long is learned from every join. */
-  private lead = 0.035
+  lead = 0.035
   private told = 0
   private can: (type: string) => boolean
 

@@ -23,7 +23,8 @@ export interface Queue {
 export const empty: Queue = { source: null, shuffled: false, played: [], current: null, added: [], rest: [] }
 
 let lastKey = 0
-const entry = (song: string, added: boolean, order = 0): Entry => ({ key: ++lastKey, song, added, order })
+export const newKey = () => ++lastKey
+const entry = (song: string, added: boolean, order = 0): Entry => ({ key: newKey(), song, added, order })
 
 export function shuffled<T>(list: readonly T[], random = Math.random): T[] {
   const a = [...list]

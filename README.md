@@ -44,6 +44,12 @@ The server hands out the page and forwards a short list of calls: reading, strea
 
 Your password never leaves the browser. The page makes a Subsonic token and salt from it, and the server keeps those in an HttpOnly cookie that scripts can't read. That token works like a password until you change yours. Logs hold the path of a call, never its parameters.
 
+## Other devices
+
+Every needle that's open and signed in to the same account shows up under "Play on" in the others: this page, the apps for Mac, iPhone and iPad, and the one on an Apple TV. Pick one, and what you tap plays there. The server passes the commands on, and the music still goes straight to the device that plays it. Nobody sees devices of another account.
+
+Devices talk through `/live`, a stream that stays open, so a proxy in front must not cut off or buffer long answers. The apps look for it at the address they have for Navidrome. That works when one address leads to both, as in the section above. If they're on two addresses, enter this server's under "Other devices" in the app's settings; `NAVIDROME_URL` has to be set then, because Navidrome checks the sign-in.
+
 ## On your own machine
 
 You need [mise](https://mise.jdx.dev).

@@ -30,6 +30,11 @@ const shapes = {
   heart: <path {...line} d="M12 20C6.5 15.9 3.8 12.9 3.8 9.4A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8.2 2.4c0 3.5-2.7 6.5-8.2 10.6z" />,
   loved: <path {...solid} d="M12 20C6.5 15.9 3.8 12.9 3.8 9.4A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8.2 2.4c0 3.5-2.7 6.5-8.2 10.6z" />,
   playing: <g {...line}><rect x="4" y="4" width="16" height="16" rx="3.5" /><path fill="currentColor" d="M10 8.8v6.4l5-3.2z" /></g>,
+  devices: <g {...line}><path d="M12 17H5.5A1.5 1.5 0 0 1 4 15.5v-9A1.5 1.5 0 0 1 5.5 5h11A1.5 1.5 0 0 1 18 6.5V8M9 20h3" /><rect x="15" y="11" width="6" height="9" rx="1.5" /></g>,
+  tv: <g {...line}><rect x="3" y="5" width="18" height="12" rx="1.8" /><path d="M8.5 20h7" /></g>,
+  phone: <g {...line}><rect x="7" y="3.5" width="10" height="17" rx="2.2" /><path d="M11 17.5h2" /></g>,
+  pad: <g {...line}><rect x="5" y="3.5" width="14" height="17" rx="2" /><path d="M10.5 17.5h3" /></g>,
+  computer: <g {...line}><rect x="5" y="5" width="14" height="10" rx="1.5" /><path d="M2.5 18.5h19" /></g>,
   check: <path {...line} d="m5 12.5 4.5 4.5L19 7.5" />,
 } satisfies Record<string, JSX.Element>
 export type IconName = keyof typeof shapes

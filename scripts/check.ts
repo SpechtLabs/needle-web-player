@@ -55,6 +55,45 @@ check('behind a proxy that signs people in, nobody types a password', async () =
   try { await q.goto(nobody.url); await q.getByText("Navidrome doesn't know you.").waitFor(); assert.equal(await q.locator('input').count(), 0) } finally { await d2.close(); await nobody.stop() }
 })
 
+check('one browser controls needle in another one', async () => {
+  type Inner = { needle: { player: { own: unknown; playing: { value: boolean }; time: { value: number }; song: { title: string } | null; elements: HTMLAudioElement[] }; queue: { value: { current: { song: string } | null } } } }
+  const sounds = (p: Page) => p.evaluate(() => (window as never as Inner).needle.player.elements.some((e) => !e.paused && e.currentTime > 0))
+  const place = (p: Page) => p.evaluate(() => (window as never as Inner).needle.player.time.value)
+  const tv = await open(), me = await open('laptop', '/playlist/pl-1')
+  await go(tv, '/playlist/pl-2'); await tv.locator('.body .row').first().dblclick()
+  await until('the first one plays', () => sounds(tv))
+  const strip = me.locator('.elsewhere'); await strip.getByText('Plays in').waitFor()
+  await strip.getByRole('button').click()
+  // What's shown now is the other one's queue, and nothing sounds here.
+  await until('the same queue', async () => JSON.stringify(await queue(me)) === JSON.stringify(await queue(tv)))
+  assert.ok(Math.abs((await place(me)) - (await place(tv))) < 1, 'another place in the song')
+  await me.getByRole('button', { name: 'Pause' }).first().click(); await until('paused there', async () => !(await sounds(tv)))
+  await me.getByRole('button', { name: 'Play', exact: true }).first().click(); await until('plays there', () => sounds(tv))
+  await me.locator('.body .row').nth(1).dblclick()
+  await until('another playlist there', async () => (await queue(tv)).now === (await queue(me)).now && (await queue(tv)).rest.length === (await queue(me)).rest.length && await sounds(tv))
+  assert.ok(!(await sounds(me)), 'it sounds here as well')
+  // Adding, moving and taking back work on the other one's queue.
+  const before = await queue(tv)
+  await me.locator('.body .row').nth(3).click({ button: 'right' }); await me.getByRole('menuitem', { name: 'Play next' }).click()
+  await until('added there', async () => (await queue(tv)).added.length === 1)
+  await me.keyboard.press(`${mod}+z`); await until('taken back there', async () => JSON.stringify(await queue(tv)) === JSON.stringify(before))
+  const was = (await queue(tv)).now
+  await me.getByRole('button', { name: 'Next song' }).first().click(); await until('skipped there', async () => (await queue(tv)).now === before.rest[0] && (await queue(tv)).now !== was)
+  await tv.evaluate(() => (window as never as Win).needle.player.seek(70)); await until('a jump there shows here', async () => (await place(me)) > 69)
+  // Everything comes here, at the same second, and stops there.
+  await me.getByRole('button', { name: 'Chrome' }).and(me.locator('.where')).click(); await me.getByRole('menuitem', { name: 'Bring the music here' }).click()
+  await until('it plays here', () => sounds(me)); await until('and not there', async () => !(await sounds(tv))); await me.waitForTimeout(400)
+  assert.ok((await place(me)) > 68, 'it began again')
+  assert.deepEqual(await queue(me), await queue(tv))
+  // And back: it plays here, so picking a quiet device takes it along. When that one goes, this page is its own again.
+  await me.getByRole('button', { name: 'Play on another device' }).first().click()
+  const other = me.getByRole('menuitemradio').nth(1); assert.match(await other.innerText(), /Paused/); await other.click()
+  await until('it plays there again', () => sounds(tv)); assert.ok(!(await sounds(me)))
+  await tv.context().close()
+  await me.getByText('is gone. Back to this browser').first().waitFor({ timeout: 12_000 }); assert.ok(!(await sounds(me)))
+  await me.context().close()
+})
+
 check('a playlist is made with the keyboard alone', async () => {
   const p = await open()
   await p.keyboard.press('Tab')
