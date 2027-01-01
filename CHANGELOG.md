@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.12](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.11...v0.1.12) (2027-01-01)
+
+
+### Features
+
+* swipe sideways through the playlists played last on a phone ([#36](https://github.com/SpechtLabs/needle-web-player/issues/36)) ([8480c0b](https://github.com/SpechtLabs/needle-web-player/commit/8480c0b0c3aed817f2b4c670019f37cb32162e80))
+
 ## [0.1.11](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.10...v0.1.11) (2027-01-01)
 
 
