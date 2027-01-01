@@ -15,7 +15,7 @@ export async function buildPage() {
     jsx: 'automatic', jsxImportSource: 'preact', loader: { '.woff2': 'file' }, entryNames: 'assets/[name]-[hash]', assetNames: 'assets/[name]-[hash]', outdir: out, metafile: true, write: false, legalComments: 'none',
   })
   const files = new Map(r.outputFiles.map((f) => [f.path.slice(out.length + 1), Buffer.from(f.contents)]))
-  for (const name of ['icon.svg', 'icon-180.png', 'icon-512.png', 'manifest.webmanifest']) files.set(name, await readFile(join(root, 'web', name)))
+  for (const name of ['favicon.svg', 'icon.svg', 'icon-180.png', 'icon-512.png', 'manifest.webmanifest']) files.set(name, await readFile(join(root, 'web', name)))
   const find = (start: string, end: string) => [...files.keys()].find((f) => f.startsWith(start) && f.endsWith(end))!
   const html = (await readFile(join(root, 'web/index.html'), 'utf8')).replace('%SCRIPT%', find('assets/app', '.js')).replace('%STYLE%', find('assets/style', '.css'))
   files.set('index.html', Buffer.from(html))

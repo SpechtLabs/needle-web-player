@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><clipPath id="c"><rect x="0" y="0" width="1024" height="1024" rx="228"/></clipPath><g clip-path="url(#c)"><g transform="translate(0 0) scale(1.0)"><rect x="-6000" y="-6000" width="12000" height="12000" fill="#ff7a2f"/><g transform="translate(-75 5) translate(40 984) scale(1.13) translate(-40 -984) translate(-20 20) rotate(-44 640 400)">
+<path fill="#fff3e2" d="M640 130C790 130 880 235 905 350C935 480 1010 560 1400 660L1400 1200L640 1200C650 900 650 760 570 650C480 635 412 560 404 440C395 260 490 130 640 130Z"/>
+<path fill="#fff3e2" d="M480 325L-90 450L480 545Z"/>
+<path fill="#1b1a18" d="M404 385C408 225 500 112 645 112C800 112 892 225 914 348C937 480 1010 560 1400 660L1400 820C1020 770 850 640 800 480C770 385 720 330 640 325C540 318 470 345 404 385Z"/>
+<path fill="#e0322b" stroke="#e0322b" stroke-width="8" d="M745 130C850 168 897 262 914 348C924 408 947 455 987 495C900 490 835 440 812 360C795 290 780 210 745 130Z"/>
+<path transform="translate(40 75)" fill="#1b1a18" stroke="#1b1a18" stroke-width="18" stroke-linejoin="round" d="M418 505C520 522 615 545 690 622C760 695 800 800 810 1200L660 1200C660 900 640 760 560 660C480 640 430 590 418 505Z"/>
+<circle cx="556" cy="415" r="56" fill="#1b1a18"/></g></g></g></svg>
