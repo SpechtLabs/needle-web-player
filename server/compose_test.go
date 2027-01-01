@@ -228,6 +228,23 @@ func TestComposeAsksAgainWithoutAThought(t *testing.T) {
 	s.expect(got, `add {"id":"id-b"}`, `done {}`)
 }
 
+// The model says the language first, so that it keeps to it. That's between the two of them.
+func TestComposeKeepsTheLanguageToItself(t *testing.T) {
+	s := newStudio(t)
+	rules := func(i int) string {
+		return s.asked[i]["system"].([]any)[1].(map[string]any)["text"].(string)
+	}
+	s.answers = []string{"language: English\nunderstood: Songs for tea.\nname: Tea\n+ 1\n"}
+	_, got := s.ask(nil)
+	s.expect(got, `understood {"text":"Songs for tea."}`, `name {"text":"Tea"}`, `add {"id":"id-a"}`, `done {}`)
+	s.answers = []string{"language: German\nunderstood: Mehr davon.\n+ 2\n"}
+	_, got = s.ask(map[string]any{"list": []string{"id-a"}})
+	s.expect(got, `understood {"text":"Mehr davon."}`, `add {"id":"id-b"}`, `done {}`)
+	if !strings.HasSuffix(rules(0), thinkRule) || strings.Contains(rules(1), thinkRule) {
+		t.Error("only a new list is thought over")
+	}
+}
+
 func TestComposeKeepsToTheLength(t *testing.T) {
 	s := newStudio(t)
 	s.answers = []string{"length: 40 minutes\n+ 1\n+ 2\n", "+ 3\n+ 4\n+ 5\n+ 6\n"}
