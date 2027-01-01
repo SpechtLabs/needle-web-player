@@ -202,6 +202,14 @@ check('the playlists page: the last four, favorites, and the rest in the order c
   await p.getByRole('button', { name: 'Play Sunday morning, slowly' }).click()
   await until('it moves to the top', async () => (await rows.first().innerText()).trim() === 'Sunday morning, slowly')
   await p.context().close()
+  // A phone shows one pair and the beginning of the next.
+  const f = await open('phone')
+  for (const i of [1, 2, 3, 4]) { await go(f, `/playlist/pl-${i}`); await f.getByRole('button', { name: 'Play', exact: true }).first().click(); await until('it plays', () => f.evaluate(() => (window as never as Win).needle.player.playing.value)) }
+  await go(f, '/playlists'); const boxes = await Promise.all([0, 1, 2, 3].map(async (i) => (await f.locator('.played-row').nth(i).boundingBox())!)), wide = f.viewportSize()!.width
+  assert.ok(boxes[1]!.y > boxes[0]!.y && boxes[2]!.y === boxes[0]!.y && boxes[2]!.x < wide - 30 && boxes[2]!.x + boxes[2]!.width > wide)
+  await f.getByRole('button', { name: 'Play Drive to the coast' }).click()
+  await until('the row goes back to its front', () => f.locator('.played').evaluate((e) => e.scrollLeft < 2 && e.textContent!.startsWith('Drive')))
+  await f.context().close()
 })
 
 check('songs that run into each other', async () => {
