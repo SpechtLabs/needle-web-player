@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.13](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.12...v0.1.13) (2027-01-01)
+
+
+### Features
+
+* pause from the large play button of a page ([455bfc9](https://github.com/SpechtLabs/needle-web-player/commit/455bfc950d4df4bd7694e83f3b5efd9ee17641cc))
+* share playlists with each other, with a plugin for Navidrome ([455bfc9](https://github.com/SpechtLabs/needle-web-player/commit/455bfc950d4df4bd7694e83f3b5efd9ee17641cc))
+
 ## [0.1.12](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.11...v0.1.12) (2027-01-01)
 
 

@@ -2,31 +2,64 @@
   "$schema": "https://raw.githubusercontent.com/navidrome/navidrome/v0.66.0/plugins/manifest-schema.json",
   "name": "needle",
   "author": "Specht Labs",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "Lets people share playlists with each other in needle",
   "website": "https://github.com/SpechtLabs/needle-web-player",
   "config": {
     "schema": {
       "type": "object",
       "properties": {
-        "address": { "type": "string", "title": "Address of needle's server", "description": "As Navidrome reaches it, for example http://needle:8080" },
-        "token": { "type": "string", "title": "Token", "description": "What's in the file plugin-token in the folder SHARE_DIR of needle's server" }
+        "address": {
+          "type": "string",
+          "title": "Address of needle's server",
+          "description": "As Navidrome reaches it, for example http://needle:8080"
+        },
+        "token": {
+          "type": "string",
+          "title": "Token",
+          "description": "What's in the file plugin-token in the folder SHARE_DIR of needle's server"
+        }
       },
-      "required": ["address", "token"]
+      "required": [
+        "address",
+        "token"
+      ]
     },
     "uiSchema": {
       "type": "VerticalLayout",
       "elements": [
-        { "type": "Control", "scope": "#/properties/address" },
-        { "type": "Control", "scope": "#/properties/token", "options": { "format": "password" } }
+        {
+          "type": "Control",
+          "scope": "#/properties/address"
+        },
+        {
+          "type": "Control",
+          "scope": "#/properties/token",
+          "options": {
+            "format": "password"
+          }
+        }
       ]
     }
   },
   "permissions": {
-    "subsonicapi": { "reason": "Reads shared playlists and changes them, in the name of their owner" },
-    "users": { "reason": "Acts only for the people you choose here. Choose those who share their playlists" },
-    "websocket": { "reason": "Connects to needle's server, at the address you enter", "requiredHosts": ["*"] },
-    "cache": { "reason": "Remembers for a moment that the connection is alive" },
-    "scheduler": { "reason": "Connects again when the connection was lost" }
+    "subsonicapi": {
+      "reason": "Reads shared playlists and changes them, in the name of their owner"
+    },
+    "users": {
+      "reason": "Acts only for the people you choose here. Choose those who share their playlists"
+    },
+    "websocket": {
+      "reason": "Connects to needle's server, at the address you enter",
+      "requiredHosts": [
+        "*"
+      ]
+    },
+    "cache": {
+      "reason": "Remembers for a moment that the connection is alive"
+    },
+    "scheduler": {
+      "reason": "Connects again when the connection was lost"
+    }
   }
 }
