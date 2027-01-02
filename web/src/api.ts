@@ -68,10 +68,22 @@ const text = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 
 const names = (v: unknown, key: string) => (Array.isArray(v) ? (v as Raw[]).map((x) => text(x?.[key])).filter(Boolean) : [])
+/** Everybody on it, if it's more than one. */
+function linked(r: Raw): { people?: string[]; names?: string[] } {
+  const all = new Map((Array.isArray(r.artists) ? (r.artists as Raw[]) : []).filter((x) => text(x?.id) && text(x.name)).map((x) => [text(x.id), text(x.name)]))
+  return all.size > 1 ? { people: [...all.keys()], names: [...all.values()] } : {}
+}
+/** Who produced it, without those who are on it. */
+function makers(r: Raw): Pick<Song, 'makers'> {
+  type One = NonNullable<Song['makers']>[number]
+  const on = new Set([text(r.artistId), ...(Array.isArray(r.artists) ? (r.artists as Raw[]).map((x) => text(x?.id)) : [])]), all = new Map<string, One>()
+  for (const c of Array.isArray(r.contributors) ? (r.contributors as Raw[]) : []) { const a = c?.artist as Raw | undefined, id = text(a?.id), name = text(a?.name); if (text(c?.role).toLowerCase() === 'producer' && id && name && !on.has(id)) all.set(id, { id, name }) }
+  return all.size ? { makers: [...all.values()] } : {}
+}
 function more(r: Raw): Partial<Song> {
-  const genres = names(r.genres, 'name'), people = names(r.artists, 'id'), g = genres.length ? genres : text(r.genre) ? [text(r.genre)] : []
+  const genres = names(r.genres, 'name'), g = genres.length ? genres : text(r.genre) ? [text(r.genre)] : []
   const moods = Array.isArray(r.moods) ? r.moods.map(text).filter(Boolean) : []
-  return { ...(g.length ? { genres: g } : {}), ...(moods.length ? { moods } : {}), ...(num(r.bpm) ? { bpm: num(r.bpm) } : {}), ...(people.length > 1 ? { people } : {}), ...(num(r.playCount) ? { plays: num(r.playCount) } : {}), ...(num(r.userRating) ? { rating: num(r.userRating) } : {}) }
+  return { ...(g.length ? { genres: g } : {}), ...(moods.length ? { moods } : {}), ...(num(r.bpm) ? { bpm: num(r.bpm) } : {}), ...linked(r), ...makers(r), ...(num(r.playCount) ? { plays: num(r.playCount) } : {}), ...(num(r.userRating) ? { rating: num(r.userRating) } : {}) }
 }
 const toSong = (r: Raw): Song => ({
   id: text(r.id), title: text(r.title) || 'Untitled', artist: text(r.displayArtist) || text(r.artist) || 'Unknown artist', artistId: text(r.artistId), album: text(r.album), albumId: text(r.albumId),
@@ -80,7 +92,7 @@ const toSong = (r: Raw): Song => ({
 })
 export type PlainAlbum = Omit<Album, 'songs' | 'seconds'>
 const toAlbum = (r: Raw): PlainAlbum => ({
-  id: text(r.id), name: text(r.name) || 'Untitled', artist: text(r.displayArtist) || text(r.artist) || 'Unknown artist', artistId: text(r.artistId), cover: text(r.coverArt), year: num(r.year), created: text(r.created),
+  id: text(r.id), name: text(r.name) || 'Untitled', artist: text(r.displayArtist) || text(r.artist) || 'Unknown artist', artistId: text(r.artistId), cover: text(r.coverArt), year: num(r.year), created: text(r.created), ...linked(r),
 })
 
 /** Pages of a list, four at a time, until one isn't full. */

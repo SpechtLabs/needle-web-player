@@ -31,6 +31,7 @@ function Current() {
     case 'album': return <P.AlbumPage id={id} />
     case 'artists': return <P.Artists />
     case 'artist': return <P.ArtistPage id={id} />
+    case 'together': return <P.TogetherPage id={id} />
     case 'favorites': return <P.Favorites />
     case 'library': return <P.LibraryFront />
     case 'queue': return <P.QueuePage />

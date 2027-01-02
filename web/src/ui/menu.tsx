@@ -7,6 +7,7 @@ import { count } from '../say.ts'
 import { steerState, type Steer } from '../steer.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { shape } from './look.ts'
+import { artistItem } from './people.tsx'
 import { beginList } from './typing.ts'
 
 export interface Item { label: string; act?: () => void; items?: Item[]; line?: boolean; off?: boolean; /** One of several to choose from. */ on?: boolean; /** Only says what the next ones are about. */ head?: boolean; /** In full, where the label alone could mean several. */ name?: string; icon?: IconName; /** A second, quieter line. */ note?: string }
@@ -32,7 +33,7 @@ export function songItems(songs: readonly Song[], isOn = false): Item[] {
     { label: stars > 0 ? `Rating: ${count(stars, 'star')}` : 'Rating', items: [5, 4, 3, 2, 1, 0].map((n) => ({ label: n ? count(n, 'star') : 'None', on: stars === n, line: !n, act: () => rate(ids, n) })) },
     { label: 'Suggest', items: steerItems(ids, by.size === 1 ? { id: [...by][0]!, name: library.value.artist([...by][0]!)?.name ?? songs[0]!.artist } : null) },
     listsItem(ids),
-    ...(one ? [{ label: 'Go to album', line: true, off: !library.value.album(one.albumId), act: () => open('album', one.albumId) }, { label: 'Go to artist', act: () => { const a = library.value.album(one.albumId); const id = library.value.artist(one.artistId) ? one.artistId : a?.artistId; if (id) open('artist', id) } }] : []),
+    ...(one ? [{ label: 'Go to album', line: true, off: !library.value.album(one.albumId), act: () => open('album', one.albumId) }, ...artistItem(one)] : []),
   ]
 }
 /** More often, less often or never, for songs and for an artist. */

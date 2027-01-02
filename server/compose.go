@@ -122,8 +122,17 @@ func (s *shelf) lines(ids []string) string {
 // oneLine keeps a title from looking like a line of its own.
 func oneLine(s string, n int) string { return clip(strings.Join(strings.Fields(s), " "), n) }
 
-// same is what two versions of one song on two albums have in common.
-func (t *askedSong) same() string { return strings.ToLower(t.Title + "\n" + t.Artist) }
+// same tells whether two entries are one song to a listener, such as a single and the album it's on. Of several artists only
+// the first counts, since a single says "A & B" where the album says "A feat. B".
+func (t *askedSong) same() string {
+	who := strings.ToLower(t.Artist)
+	if at := betweenNames.FindStringIndex(who); at != nil && at[0] > 0 {
+		who = who[:at[0]]
+	}
+	return strings.ToLower(t.Title) + "\n" + who
+}
+
+var betweenNames = regexp.MustCompile(`,? (?:&|feat\.?|ft\.?|x|vs\.?|with|prod\.?) |, `)
 
 // What can be asked for.
 const (

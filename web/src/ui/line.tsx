@@ -9,10 +9,11 @@ import { isTouch, keyName, mod, rem, shape } from './look.ts'
 import { reveal, useWindow } from './list.tsx'
 import { showMenu, songItems } from './menu.tsx'
 import { Cover } from './parts.tsx'
-import { chosen, current, cursor, enter, escape, found, isSearching, isTyping, lineOf, perform, picked, primary, saysInLine, step, takesKeyboard, type, type Verb } from './typing.ts'
+import { foundSum } from './find.tsx'
+import { chosen, current, cursor, enter, escape, found, hits, isSearching, isTyping, lineOf, perform, picked, primary, saysInLine, step, takesKeyboard, type, type Verb } from './typing.ts'
 
 export function Line({ prompt, search, more }: { prompt: string; search?: boolean; more?: { icon: IconName; label: string; act: () => void } }) {
-  const input = useRef<HTMLInputElement>(null), m = saysInLine.value ? message.value : null, n = found.value.length
+  const input = useRef<HTMLInputElement>(null), kinds = search ? hits.value : null, here = kinds ? kinds[Math.min(cursor.value, kinds.length - 1)]?.key : found.value[Math.min(cursor.value, found.value.length - 1)]?.id, m = saysInLine.value ? message.value : null, n = found.value.length
   useLayoutEffect(() => { if (takesKeyboard()) input.current?.focus() }, [])
   const key = (e: KeyboardEvent) => {
     // While an input method puts a word together, as for Japanese, the keys belong to it.
@@ -30,11 +31,11 @@ export function Line({ prompt, search, more }: { prompt: string; search?: boolea
   return <div class={search ? 'line search' : 'line'} role="search">
     <span class="line-mark"><Icon name={search ? 'search' : 'plus'} /></span>
     <input ref={input} type="text" value={current()} placeholder={prompt} aria-label={prompt} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck={false} enterkeyhint={primary.value === 'play' ? 'go' : 'done'}
-      role="combobox" aria-expanded={isSearching.value} aria-controls="results" aria-autocomplete="list" aria-activedescendant={isSearching.value && n ? `hit-${found.value[Math.min(cursor.value, n - 1)]!.id}` : undefined}
+      role="combobox" aria-expanded={isSearching.value} aria-controls="results" aria-autocomplete="list" aria-activedescendant={isSearching.value && here ? `hit-${here}` : undefined}
       onInput={(e) => type(e.currentTarget.value)} onKeyDown={key} onFocus={() => { isTyping.value = true }} onBlur={() => { isTyping.value = false }} />
     <span class="line-end" onPointerDown={(e) => e.preventDefault()}>
       {m ? <><span class="line-says">{m.text}</span>{m.undo && <button type="button" class="chip" onClick={undo}>Undo</button>}{again && <button type="button" class="chip" onClick={() => addToList(again[0]!, again.slice(1), undefined, true)}>Add again</button>}</>
-        : isSearching.value ? <><span class="line-says">{count(n, 'song')}</span><button type="button" class="icon-button" aria-label="Clear" title="Clear (esc)" onClick={() => { type(''); input.current?.focus() }}><Icon name="close" /></button></> : null}
+        : isSearching.value ? <><span class="line-says">{search ? foundSum() : count(n, 'song')}</span><button type="button" class="icon-button" aria-label="Clear" title="Clear (esc)" onClick={() => { type(''); input.current?.focus() }}><Icon name="close" /></button></> : null}
       {more && !isSearching.value && <button type="button" class="icon-button" aria-label={more.label} title={more.label} onClick={more.act}><Icon name={more.icon} /></button>}
     </span>
   </div>

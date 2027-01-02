@@ -806,4 +806,4 @@ export async function leave() {
 
 export const albumSource = (a: Album): Q.Source => ({ kind: 'album', id: a.id, title: a.name })
 export const listSource = (l: List): Q.Source => ({ kind: 'playlist', id: l.id, title: l.name })
-export function openSource(s: Q.Source) { if (s.kind === 'songs') open(s.id === 'favorites' ? 'favorites' : s.id === 'picks' ? 'home' : s.id.startsWith('draft-') ? 'describe' : 'songs', s.id.startsWith('draft-') ? s.id.slice(6) : ''); else open(s.kind, s.id) }
+export function openSource(s: Q.Source) { if (s.id.startsWith('together\n')) open('together', s.id.split('\n').slice(1).join(',')); else if (s.kind === 'songs') open(s.id === 'favorites' ? 'favorites' : s.id === 'picks' ? 'home' : s.id.startsWith('draft-') ? 'describe' : 'songs', s.id.startsWith('draft-') ? s.id.slice(6) : ''); else open(s.kind, s.id) }

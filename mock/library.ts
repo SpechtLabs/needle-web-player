@@ -4,10 +4,18 @@ export interface Song {
   id: string; title: string; album: string; albumId: string; artist: string; artistId: string; coverArt?: string
   track: number; discNumber: number; year: number; genre: string; duration: number; size: number; suffix: string; contentType: string
   bitRate: number; samplingRate: number; bitDepth: number; created: string; type: 'music'; isDir: false
+  displayArtist?: string; artists?: { id: string; name: string }[]; contributors?: { role: string; artist: { id: string; name: string } }[]
 }
 export interface Album {
   id: string; name: string; artist: string; artistId: string; coverArt?: string; songCount: number; duration: number
   year: number; genre: string; created: string; song: Song[]
+}
+
+/** Songs with several people on them. `as` is how the file names them, and `made` who produced it. */
+const shared: { [title: string]: { as?: string; with?: string[]; made?: string } } = {
+  'Tailwind': { as: 'Pavo Lindqvarn & Nima Solterra', with: ['Nima Solterra'] }, 'Puddle Atlas': { as: 'Pavo Lindqvarn & Nima Solterra', with: ['Nima Solterra'] },
+  'Dynamo': { as: 'Pavo Lindqvarn, Nima Solterra & Ines Quillfeather', with: ['Nima Solterra', 'Ines Quillfeather'] }, 'Cherry Cherry Bell': { as: 'Nima Solterra feat. Pavo Lindqvarn', with: ['Pavo Lindqvarn'] },
+  'Tokens': { made: 'Teodor Brask' }, 'Fluorescent': { made: 'Teodor Brask' },
 }
 
 type Record = [artist: string, album: string, year: number, genre: string, cover: string | null, songs: string]
@@ -43,6 +51,7 @@ export function makeLibrary(extraSongs = 0): Album[] {
   const rnd = seeded(7)
   const artists = new Map<string, string>()
   const all = [...records]
+  for (const r of records) if (!artists.has(r[0])) artists.set(r[0], `ar-${artists.size + 1}`)
   // For trying a big library: more records of the same people.
   for (let n = 1; extraSongs > 0; n++) for (const r of records) {
     if (extraSongs <= 0) break
@@ -57,12 +66,15 @@ export function makeLibrary(extraSongs = 0): Album[] {
     // The newest records came in last.
     const created = new Date(Date.UTC(2026, 11, 20) - ((i * 7919) % 400) * 86400e3).toISOString()
     const isTape = cover === null, isShort = name === 'Interest'
+    const person = (name: string) => { const id = artists.get(name) ?? `ar-${artists.size + 1}`; artists.set(name, id); return { id, name } }
     const song = titles.split('|').map((title, t): Song => {
       const duration = isShort ? 6 : 95 + Math.floor(rnd() * 190)
       return {
         id: `so-${i + 1}-${t + 1}`, title, album: name, albumId: id, artist, artistId, ...(cover ? { coverArt: id } : {}), track: t + 1, discNumber: 1, year, genre, duration,
         size: isTape ? duration * 16000 : duration * 88200, suffix: isTape ? 'wma' : 'flac', contentType: isTape ? 'audio/x-ms-wma' : 'audio/flac',
         bitRate: isTape ? 128 : 706, samplingRate: 44100, bitDepth: isTape ? 0 : 16, created, type: 'music', isDir: false,
+        ...(shared[title]?.with ? { displayArtist: shared[title].as!, artists: [{ id: artistId, name: artist }, ...shared[title].with.map(person)] } : {}),
+        ...(shared[title]?.made ? { contributors: [{ role: 'producer', artist: person(shared[title].made) }] } : {}),
       }
     })
     return { id, name, artist, artistId, ...(cover ? { coverArt: id } : {}), songCount: song.length, duration: song.reduce((a, s) => a + s.duration, 0), year, genre, created, song }
