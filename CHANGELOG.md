@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.18](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.17...v0.1.18) (2027-01-02)
+
+
+### Features
+
+* let the bar with the song make room, and be put away when paused ([#48](https://github.com/SpechtLabs/needle-web-player/issues/48)) ([62dc7c2](https://github.com/SpechtLabs/needle-web-player/commit/62dc7c23c5ed3577d39a4aa64fa8b4c53614e5f6))
+
 ## [0.1.17](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.16...v0.1.17) (2027-01-01)
 
 
