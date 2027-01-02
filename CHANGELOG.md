@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.21](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.20...v0.1.21) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** update dependency @fontsource/archivo-narrow to v6.0.2 ([#54](https://github.com/SpechtLabs/needle-web-player/issues/54)) ([54157b0](https://github.com/SpechtLabs/needle-web-player/commit/54157b0254053fc0a6f8e3b5d70ff254b7463ff1))
+
 ## [0.1.20](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.19...v0.1.20) (2027-01-02)
 
 

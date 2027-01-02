@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/navidrome/navidrome/v0.66.0/plugins/manifest-schema.json",
   "name": "needle",
   "author": "Specht Labs",
-  "version": "0.1.20",
+  "version": "0.1.21",
   "description": "Lets people share playlists with each other in needle",
   "website": "https://github.com/SpechtLabs/needle-web-player",
   "config": {
