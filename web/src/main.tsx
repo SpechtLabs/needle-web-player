@@ -7,7 +7,7 @@ import { at, closePlayer, open, openPlayer, showsPlayer } from './route.ts'
 import { openDescribe, saveDraft } from './ui/describe.tsx'
 import { mod, watchTextSize } from './ui/look.ts'
 import { App } from './ui/shell.tsx'
-import { focusLine, isSettled, lineOf } from './ui/typing.ts'
+import { focusLine, isSettled } from './ui/typing.ts'
 
 watchTextSize()
 render(<App />, document.getElementById('app')!)
@@ -24,7 +24,7 @@ addEventListener('keydown', (e) => {
   else if (writes || mod(e) || e.ctrlKey || e.metaKey || e.altKey) return
   else if (e.key === 'Escape' && showsPlayer.value) closePlayer()
   else if (e.key === ' ' && !t.closest('button,a,input,summary')) M.toggle()
-  else if (e.key === '/') { if (showsPlayer.value) closePlayer(); if (!(lineOf.value || at.value.page === 'describe') || !focusLine()) open('search') }
+  else if (e.key === '/') { if (showsPlayer.value) closePlayer(); if (!focusLine()) open('search') }
   else if (k === 'l' && M.song.value) { const { id } = M.song.value; M.love([id], !M.isLoved(id)) }
   else if (k === 'd' && canCompose.value) { if (showsPlayer.value) closePlayer(); openDescribe() }
   else if (k === 'p') { if (showsPlayer.value) closePlayer(); else openPlayer() }

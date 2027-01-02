@@ -1,4 +1,5 @@
 import type { ComponentChildren } from 'preact'
+import { CreditLine } from './people.tsx'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import * as M from '../model.ts'
 import { closePlayer, open, openPlayer } from '../route.ts'
@@ -29,7 +30,6 @@ export function SoundLine() {
   </div>
 }
 const album = () => { const s = M.song.value; return s && M.library.value.album(s.albumId) }
-const artistOf = () => { const s = M.song.value, l = M.library.value; return s && (l.artist(s.artistId) ? s.artistId : album()?.artistId) }
 
 /** The song that plays and nothing else. The room takes the colour of the sleeve's edge, so the picture seems to go on past its border. */
 export function PlayerPage() {
@@ -51,7 +51,7 @@ export function PlayerPage() {
     {s ? <div class="player-body">
       <div class="player-art"><Cover key={a?.cover} id={a?.cover ?? ''} name={a?.name} size={1200} eager /></div>
       <div class="player-side">
-        <div class="player-title"><div class="player-names"><h1 class={s.title.length > 26 ? 'long' : ''}>{s.title}</h1><p class="by"><button type="button" onClick={() => { const id = artistOf(); if (id) open('artist', id) }}>{s.artist}</button></p>{a && a.name !== s.title && <p class="meta"><button type="button" onClick={() => open('album', a.id)}>{a.name}{a.year ? `, ${a.year}` : ''}</button></p>}</div><Heart key={s.id} id={s.id} /></div>
+        <div class="player-title"><div class="player-names"><h1 class={s.title.length > 26 ? 'long' : ''}>{s.title}</h1><p class="by"><CreditLine song={s} /></p>{a && a.name !== s.title && <p class="meta"><button type="button" onClick={() => open('album', a.id)}>{a.name}{a.year ? `, ${a.year}` : ''}</button></p>}</div><Heart key={s.id} id={s.id} /></div>
         <div class="player-foot">
           <SeekBar />
           <div class="player-does"><Modes /><Transport big /><Volume /></div>
@@ -71,7 +71,7 @@ export function Column({ alone, children }: { alone?: boolean; children?: Compon
     <Elsewhere />
     <section class={`column-now ${g.class}${alone ? ' alone' : ''}`} style={g.style} aria-label="Now playing">
       <div class="column-song"><button type="button" class="column-art" aria-label="Open now playing" title="Now playing (P)" onClick={openPlayer}><Cover id={a?.cover ?? ''} name={a?.name} size={480} eager /></button>
-        <div class="names"><span class="title big-title">{s.title}</span><button type="button" class="artist" onClick={() => { const id = artistOf(); if (id) open('artist', id) }}>{s.artist}</button></div></div>
+        <div class="names"><span class="title big-title">{s.title}</span><CreditLine song={s} class="artist" /></div></div>
       <SeekBar />
       <div class="column-does"><Modes /><Transport /><Volume /></div>
       <SoundLine />

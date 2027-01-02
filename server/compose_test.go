@@ -381,3 +381,17 @@ func TestTokens(t *testing.T) {
 		}
 	}
 }
+
+func TestASongIsTheSameAsSingleAndOnTheAlbum(t *testing.T) {
+	one := askedSong{Title: "Low Lights", Artist: "Halftide Society feat. Nima Solterra"}
+	for _, by := range []string{"Halftide Society", "Halftide Society & Nima Solterra", "halftide society, Nima Solterra & Pavo"} {
+		if two := (askedSong{Title: "low lights", Artist: by}); one.same() != two.same() {
+			t.Errorf("%q should be the same song", by)
+		}
+	}
+	for _, other := range []askedSong{{Title: "Low Lights", Artist: "Nima Solterra"}, {Title: "Low Lights (Live)", Artist: "Halftide Society"}} {
+		if one.same() == other.same() {
+			t.Errorf("%q by %q should be another song", other.Title, other.Artist)
+		}
+	}
+}

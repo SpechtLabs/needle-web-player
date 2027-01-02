@@ -617,6 +617,41 @@ check('songs that sound alike are asked for once a day', async () => {
   await p.reload(); await p.locator('.small-song').first().waitFor(); await p.waitForTimeout(700)
   assert.equal(asked(), n); await p.context().close()
 })
+check('search finds songs, artists, albums and playlists, and every list finds in itself', async () => {
+  for (const size of ['laptop', 'phone']) {
+    const p = await open(size, '/search'), line = p.locator('.line input'), rows = p.locator('.hits .row'), pic = (n: string) => (process.env.PICTURES ? p.screenshot({ path: `${process.env.PICTURES}/find-${size}-${n}.png` }) : null)
+    await line.fill('pavo'); await rows.first().waitFor(); assert.match(await rows.first().innerText(), /^Pavo Lindqvarn\s+Artist · 10 songs/); await pic('artist')
+    await line.fill('bicycle weather'); await p.locator('.hits .row', { hasText: 'Album · Pavo Lindqvarn' }).waitFor(); assert.equal(await rows.first().locator('.title').innerText(), 'Bicycle Weather'); await pic('album')
+    await line.fill('kitchen'); await p.locator('.hits .row', { hasText: 'Playlist ·' }).first().waitFor()
+    await line.fill('pavo nima'); await until('together comes first', async () => (await rows.first().innerText()).includes('Together · 4 songs')); await pic('together')
+    await line.fill('lindqvran'); await p.getByText('Close to it').first().waitFor(); await pic('close')
+    await line.fill('zzzz'); await p.getByText('is called “zzzz”').waitFor()
+    // Opening keeps what was typed, and it's offered again.
+    await line.fill('pavo'); await rows.first().waitFor(); await line.press('Enter'); await p.locator('h1', { hasText: 'Pavo Lindqvarn' }).waitFor(); await pic('page')
+    await p.goBack(); assert.equal(await line.inputValue(), 'pavo'); await line.fill(''); await p.locator('.shelf', { hasText: 'Found lately' }).locator('.small-song', { hasText: 'Pavo Lindqvarn' }).waitFor(); await pic('lately')
+    // A song of both stands on both pages, once, and each page names the other.
+    for (const [who, other] of [['Pavo Lindqvarn', 'Nima Solterra'], ['Nima Solterra', 'Pavo Lindqvarn']]) {
+      await line.fill(who!); await rows.first().waitFor(); await line.press('Enter'); await p.locator('h1', { hasText: who! }).waitFor()
+      const tail = p.locator('.row', { hasText: 'Tailwind' }); await until('the row', async () => { await p.evaluate(() => { const s = document.querySelector('.page .scroll')!; s.scrollTop = s.scrollTop + 300 }); return (await tail.count()) > 0 }); assert.equal(await tail.count(), 1); assert.equal(await tail.locator('.artist').innerText(), `with ${other}`); await go(p, '/search')
+    }
+    await line.fill('teodor'); await rows.first().waitFor(); assert.match(await rows.first().innerText(), /Producer · 2 songs/); await line.press('Enter'); await p.locator('.head .meta', { hasText: 'Produced · 2 songs' }).waitFor()
+    // From the song that plays to everybody on it, and to what they have together.
+    await go(p, '/search'); await line.fill('dynamo'); await rows.first().waitFor(); await line.press('Enter'); await until('it plays', async () => !!(await queue(p)).now); await go(p, '/playing')
+    await p.locator('.player .credit').click(); const menu = p.getByRole('menu'); for (const n of ['Pavo Lindqvarn', 'Nima Solterra', 'Ines Quillfeather']) await menu.getByText(n, { exact: true }).first().waitFor(); await pic('credit')
+    await menu.getByRole('menuitem', { name: /Together/ }).first().click(); await p.locator('.together h1', { hasText: 'Pavo Lindqvarn & Nima Solterra' }).waitFor(); assert.equal(await p.locator('.songs').first().locator('.row').count(), 4); await p.getByText('Each alone').waitFor(); assert.equal(await p.getByText('With a third').count(), 0, 'one song of three already says so in its row'); await pic('both')
+    await p.locator('.buttons .button.main').click(); await until('the four of them', async () => { const q = await queue(p); return q.rest.length + 1 === 4 && new Set([q.now, ...q.rest]).size === 4 })
+    // Each list for itself.
+    const find = p.locator('.finder input')
+    for (const [at, typed, what] of [['/songs', 'sorghum', '.row'], ['/albums', 'paper', '.tile'], ['/artists', 'ines', '.person']] as const) {
+      await go(p, at); await find.fill(typed); await until(`${at} finds ${typed}`, async () => (await p.locator(`.page ${what}`).count()) === 1); await pic(at.slice(1))
+      await find.fill('zzzz'); await p.getByText(`Nothing in ${at[1]!.toUpperCase() + at.slice(2)} is called`).waitFor(); await find.fill(typed)
+      if (at === '/albums') { await p.locator('.tile a').click(); await p.locator('.sleeve-head').waitFor(); await p.goBack(); assert.equal(await find.inputValue(), 'paper', 'back keeps the words') }
+      await p.getByRole('button', { name: /^Search everything for/ }).click(); await line.waitFor(); assert.equal(await line.inputValue(), typed)
+      await go(p, at); assert.equal(await find.inputValue(), '', 'a fresh visit has an empty line')
+    }
+    await p.close()
+  }
+})
 check('only calls that are allowed went out', async () => { assert.deepEqual(d.mock.calls.filter((c) => c.startsWith('UNEXPECTED')), []) })
 
 check('fifty thousand songs', async () => {

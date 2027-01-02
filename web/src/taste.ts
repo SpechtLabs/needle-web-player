@@ -1,7 +1,7 @@
 // What somebody likes, worked out from what's in this browser, and what they might want to hear next. No model, no service: it adds up
 // what was played, loved, rated and put into playlists, and compares every song with that. The same as Taste.swift in needle, where
 // docs/understanding/picks.md explains it.
-import type { Album, Library, Song } from './library.ts'
+import { recording, type Album, type Library, type Song } from './library.ts'
 import type { History } from './marks.ts'
 
 /** Why something was picked, for a line under it. */
@@ -198,6 +198,9 @@ export class Taste {
 
     // Songs, best first, but never many from one place: two by an artist, one from an album. If the library is too small for that, the rule loosens.
     pool.sort((x, y) => y.score - x.score || (x.song.id < y.song.id ? 1 : -1))
+    // One that came as a single and on the album is the same song to whoever listens.
+    const once = new Set<string>()
+    pool = pool.filter((x) => { const k = recording(x.song); return !once.has(k) && once.add(k) })
     const taken = new Set<string>(), detours = this.isInformed ? Math.floor(count / 6) : 0, byArtist = new Map<string, number>(), byAlbum = new Map<string, number>()
     let picked: { pick: Pick; who: string }[] = []
     for (let loose = 1; loose <= 4 && picked.length < count - detours; loose++) for (const x of pool) {

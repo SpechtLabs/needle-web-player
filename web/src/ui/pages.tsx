@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals'
 import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { byName, newest, type Album, type Artist, type Song } from '../library.ts'
+import { byName, credit, fit, isListed, newest, peopleOf, type Album, type Song } from '../library.ts'
 import { recentAlbums } from '../marks.ts'
 import * as M from '../model.ts'
 import { upcoming, type Entry } from '../queue.ts'
@@ -14,27 +14,29 @@ import type { Reason } from '../taste.ts'
 import { canCompose } from '../api.ts'
 import { changeInWords, HomeLine, openDescribe, Unsaved, UnsavedCard } from './describe.tsx'
 import { Bars, Icon } from './icons.tsx'
+import { Elsewhere, Finder, Hits, Lately, useFinder } from './find.tsx'
 import { Line, Results, hitsBelow } from './line.tsx'
 import { Note, SongList, type Row } from './list.tsx'
 import { groundOf, isMac, isTouch, keyName, shape } from './look.ts'
 import { listsItem, showMenu, songItems, steerItems, type Item } from './menu.tsx'
 import { Button, Cover, coversOf, IconButton, Mosaic, PlayButtons } from './parts.tsx'
+import { ArtistLine, Companions, names, Portraits, togetherSource } from './people.tsx'
 import { PutAway } from './player.tsx'
 import { Face, NewSongs, openLeave, openShare, sharedLine } from './share.tsx'
-import { beginList, forNew, found, isSearching, isTyping, searchText, wantLine } from './typing.ts'
+import { beginList, forNew, isSearching, isTyping, wantLine } from './typing.ts'
 
 // MARK: frames
 
 /** Pages remember how far they were scrolled, for coming back. */
 const scrolled = new Map<string, number>()
-export function Scroll({ children, class: c = '', id }: { children: ComponentChildren; class?: string; id?: string }) {
+export function Scroll({ children, class: c = '', id, byKeys }: { children: ComponentChildren; class?: string; id?: string; /** Nothing in it can be focused, so it can be itself, to scroll. */ byKeys?: boolean }) {
   const ref = useRef<HTMLDivElement>(null), key = id ?? pageKey.value
   useLayoutEffect(() => { const el = ref.current; if (el) el.scrollTop = scrolled.get(key) ?? 0 }, [key])
-  return <div class={`scroll ${c}`} ref={ref} onScroll={(e) => scrolled.set(key, e.currentTarget.scrollTop)}>{children}</div>
+  return <div class={`scroll ${c}`} ref={ref} tabIndex={byKeys ? 0 : undefined} onScroll={(e) => scrolled.set(key, e.currentTarget.scrollTop)}>{children}</div>
 }
 
 /** Other layouts have the sidebar, and the browser's own button. */
-const BackButton = () => shape.value === 'phone' && ['playlist', 'album', 'artist', 'favorites', 'songs', 'albums', 'artists', 'queue', 'settings', 'new', 'describe'].includes(at.value.page) && <IconButton icon="back" label="Back" class="go-back" onClick={() => (history.length > 1 ? history.back() : open('home'))} />
+const BackButton = () => shape.value === 'phone' && ['playlist', 'album', 'artist', 'favorites', 'songs', 'albums', 'artists', 'queue', 'settings', 'new', 'describe', 'together'].includes(at.value.page) && <IconButton icon="back" label="Back" class="go-back" onClick={() => (history.length > 1 ? history.back() : open('home'))} />
 
 export function Head({ title, meta, children }: { title: string; meta?: ComponentChildren; children?: ComponentChildren }) {
   return <header class="head">{BackButton()}<div class="head-names"><h1>{title}</h1>{meta && <p class="meta">{meta}</p>}</div>{children && <div class="head-does">{children}</div>}</header>
@@ -123,7 +125,7 @@ function Tile({ to, title, sub, note, art, play, now, menu }: { to: string; titl
 }
 const ListTile = ({ list: l, sub }: { list: M.List; sub?: string }) => <Tile to={href('playlist', l.id)} title={l.name} sub={sub ?? count(l.songs.length, 'song')} art={<Mosaic songs={l.songs} name={l.name} />} play={() => M.put(M.listSource(l), l.songs)} now={M.isOn('playlist', l.id)} menu={() => listItems(l)} />
 export const AlbumTile = ({ album: a, year, note }: { album: Album; year?: boolean; note?: string }) => <Tile to={href('album', a.id)} title={a.name} sub={year ? String(a.year || '') : a.artist} note={note} art={<Cover id={a.cover} name={a.name} size={480} />} play={() => M.put(M.albumSource(a), ids(a.songs))} now={M.isOn('album', a.id)}
-  menu={() => [{ label: 'Play', act: () => M.put(M.albumSource(a), ids(a.songs)) }, ...songItems(a.songs).filter((i) => i.label !== 'Play now'), { label: 'Go to artist', line: true, act: () => open('artist', a.artistId || a.artist) }]} />
+  menu={() => [{ label: 'Play', act: () => M.put(M.albumSource(a), ids(a.songs)) }, ...songItems(a.songs).filter((i) => i.label !== 'Play now'), ...albumArtists(a)]} />
 const SmallSong = ({ song: s, note, play }: { song: Song; note?: string; play?: () => void }) => <button type="button" class={M.isNow(s.id) ? 'small-song now' : 'small-song'} onClick={play ?? (() => M.playNow(s.id))} onContextMenu={(e) => showMenu(s.title, songItems([s]), e)}><Cover id={M.library.value.coverOf(s)} /><span class="names"><span class="title">{M.isNow(s.id) && <Bars still={!M.player.playing.value} />}<span>{s.title}</span></span><span class="artist">{s.artist}{note && ` · ${note}`}</span></span></button>
 
 // MARK: playlists
@@ -159,13 +161,13 @@ function sortedLists(all: readonly M.List[], played: readonly M.List[]): M.List[
 }
 /** Every song with a heart, the last one given on top. */
 export function Favorites() {
-  const songs = M.lovedSongs.value, all = ids(songs), rows = useMemo(() => toRows(songs), [songs]), place = (p: ReadonlySet<number>) => [...p].map((i) => all[i]!)
+  const songs = M.lovedSongs.value, all = ids(songs), { rows, line } = useList(songs, 'Favorites'), place = (p: ReadonlySet<number>) => [...p].map((i) => rows[i]!.song.id)
   return <Scroll>
     <SleeveHead title="Favorites" meta={songs.length ? sum(songs) : 'Nothing here yet'} cover={coversOf(all, 1)[0] ?? ''} art={<Mosaic songs={all} name="Favorites" />}
       more={songs.length ? (e) => showMenu('Favorites', [{ label: 'Play next', act: () => M.playNext(all) }, { label: 'Add to queue', act: () => M.addToQueue(all) }, listsItem(all)], e) : undefined}>
       <PlayButtons empty={!songs.length} plays={M.plays(M.favorites)} play={() => M.playOrPause(M.favorites, all)} mix={() => M.shuffle(M.favorites, all)} />
     </SleeveHead>
-    <div class="body">{songs.length ? <SongList rows={rows} label="Favorites" albums onOpen={(i) => M.put(M.favorites, all, i)} remove={(p) => M.love(place(p), false)} removes="Remove from Favorites" /> : <Note>Give a song a heart and it stands here.{shape.value === 'phone' ? '' : ' L does it for the one that plays.'}</Note>}</div>
+    <div class="body">{line}{songs.length ? <SongList rows={rows} label="Favorites" albums onOpen={(i) => M.put(M.favorites, all, rows[i]!.key)} remove={(p) => M.love(place(p), false)} removes="Remove from Favorites" /> : <Note>Give a song a heart and it stands here.{shape.value === 'phone' ? '' : ' L does it for the one that plays.'}</Note>}</div>
   </Scroll>
 }
 
@@ -186,7 +188,7 @@ export function listItems(l: M.List): Item[] {
 const sentence = (comment: string) => (/^auto-imported/i.test(comment) ? '' : comment)
 export function PlaylistPage({ id }: { id: string }) {
   const l = M.list(id), page = useRef<HTMLDivElement>(null), n = l?.songs.length ?? 0, before = useRef({ id, n })
-  const rows = useMemo<Row[]>(() => (l?.songs ?? []).flatMap((s, key) => { const song = M.library.value.song(s); return song ? [{ song, key }] : [] }), [l?.songs, M.library.value])
+  const whole = useMemo<Row[]>(() => (l?.songs ?? []).flatMap((s, key) => { const song = M.library.value.song(s); return song ? [{ song, key }] : [] }), [l?.songs, M.library.value]), { rows, words, line: finder } = useRows(whole, l?.name ?? '')
   // The song that was just added is the one above the line, so that's where the page goes.
   useLayoutEffect(() => {
     const b = before.current, s = page.current?.querySelector('.scroll')
@@ -209,15 +211,17 @@ export function PlaylistPage({ id }: { id: string }) {
     <Scroll>
       <SleeveHead title={l.name} by={sentence(l.comment)} shared={line} meta={sum(M.songsOf(l)) + (l.readOnly && !l.from ? " · Can't be changed here" : '')} cover={covers[0] ?? ''} art={<Mosaic songs={l.songs} name={l.name} />} more={(e) => showMenu(l.name, listItems(l), e)} share={(l.from || M.canShare(l)) && <IconButton icon="people" label={l.from ? `Shared by ${l.from.owner.name}` : M.sharedWith(l.id).length ? 'Sharing' : 'Share'} class="round" onClick={() => openShare(l.id)} />}
         rename={renaming.value === id ? { done: (name) => { renaming.value = ''; if (name) M.renameList(id, name) } } : null}>
-        <PlayButtons empty={!rows.length} plays={M.plays(source)} play={() => M.playOrPause(source, l.songs)} mix={() => M.shuffle(source, l.songs)} />
+        <PlayButtons empty={!whole.length} plays={M.plays(source)} play={() => M.playOrPause(source, l.songs)} mix={() => M.shuffle(source, l.songs)} />
       </SleeveHead>
       <div class="body">
-        {!rows.length && <Note>Empty. Songs you add stand here, in the order you add them.</Note>}
-        <SongList rows={rows} label={`Songs in ${l.name}`} numbers="place" albums onOpen={(i) => M.put(source, l.songs, rows[i]!.key)} nowKey={now}
+        {finder}
+        {!whole.length && <Note>Empty. Songs you add stand here, in the order you add them.</Note>}
+        <SongList rows={rows} label={`Songs in ${l.name}`} numbers="place" numberOf={(r) => r.key + 1} albums onOpen={(i) => M.put(source, l.songs, rows[i]!.key)} nowKey={now}
           {...(by ? { by: (r: Row) => by[r.key] } : {})} {...(who ? { isNew: (r: Row) => news.current.places.has(`${r.key} ${r.song.id}`) } : {})}
           {...(l.from?.by.some((_, i) => M.isMineIn(l, i)) ? { remove: (p: ReadonlySet<number>) => M.removeFromList(id, place(p)) } : {})}
-          {...(can ? { remove: (p: ReadonlySet<number>) => M.removeFromList(id, place(p)), move: (p: ReadonlySet<number>, i: number) => M.moveInList(id, place(p), to(i)) } : {})}
-          zone={{ id: `list ${id}`, takes: (d) => can || (adds && d.from !== `list ${id}`), drop: (d, i) => (d.from === `list ${id}` ? M.moveInList(id, new Set(d.keys), to(i)) : M.addToList(id, d.songs, to(i))) }} />
+          {...(can ? { remove: (p: ReadonlySet<number>) => M.removeFromList(id, place(p)) } : {})}
+          {...(can && !words ? { move: (p: ReadonlySet<number>, i: number) => M.moveInList(id, place(p), to(i)) } : {})}
+          zone={{ id: `list ${id}`, takes: (d) => !words && (can || (adds && d.from !== `list ${id}`)), drop: (d, i) => (d.from === `list ${id}` ? M.moveInList(id, new Set(d.keys), to(i)) : M.addToList(id, d.songs, to(i))) }} />
       </div>
       {adds && <Line prompt={l.from ? `Add a song, and ${l.from.owner.name} gets it too` : 'Add a song'} more={can && canCompose.value && rows.length ? { icon: 'write', label: 'Change in words', act: () => changeInWords(l) } : undefined} />}
       {adds && !isTouch.value && !split && <p class="hint">{isTyping.value ? <>Return adds the song and you keep typing. {keyName.mod}Return plays it next, {keyName.shift}Return queues it.</> : <>Press / to type here.</>}</p>}
@@ -236,6 +240,14 @@ export function NewList() {
     {canCompose.value && !songs.length && <button type="button" class="text-button or" onClick={() => openDescribe(name)}>Or describe it</button>}
   </form></Scroll>
 }
+
+/** The rows of a list, and the line that finds in it. A short list has none: it's all in sight. */
+function useRows(whole: readonly Row[], name: string, always = false): { rows: readonly Row[]; words: string; line: ComponentChildren } {
+  const words = useFinder().trim(), rows = useMemo(() => { if (!words) return whole; const hit = new Set(M.library.value.findSongs(words)); return whole.filter((r) => hit.has(r.song)) }, [whole, words])
+  const finds = always || whole.length >= 12 || !!words
+  return { rows, words: finds ? words : '', line: finds && <><Finder prompt={`Find in ${name}`} />{words && !always && (rows.length ? <p class="meta found-sum" role="status">{rows.length} of {count(whole.length, 'song')}</p> : <Elsewhere isEmpty in={name} />)}</> }
+}
+function useList(songs: readonly Song[], name: string, always = false) { return useRows(useMemo(() => toRows(songs), [songs]), name, always) }
 
 // MARK: queue
 
@@ -274,7 +286,7 @@ export function QueuePage() {
 /** The library on a phone: what's in it as a set list, large and with its numbers, and under that the sleeves that came last. */
 export function LibraryFront() {
   const lib = M.library.value, news = useMemo(() => newest(lib.albums).slice(0, 13), [lib]), first = news[0]
-  const lines: [Page, string, number][] = [['songs', 'Songs', lib.songs.length], ['albums', 'Albums', lib.albums.length], ['artists', 'Artists', lib.artists.length]]
+  const lines: [Page, string, number][] = [['songs', 'Songs', lib.songs.length], ['albums', 'Albums', lib.albums.length], ['artists', 'Artists', lib.artists.filter(isListed).length]]
   return <Scroll class="pad"><Head title="Library">{settingsButton()}</Head>
     <nav class="set" aria-label="Library">{lines.map(([p, name, n]) => <a key={p} href={href(p)}><span>{name}</span><small>{n.toLocaleString('en')}</small></a>)}</nav>
     {first && <Shelf title="New in your library"><Latest album={first} /><div class="tiles">{news.slice(1).map((a) => <AlbumTile key={a.id} album={a} />)}</div></Shelf>}</Scroll>
@@ -289,8 +301,8 @@ function LibraryHead({ title, meta, children }: { title: string; meta: string; c
   const phone = shape.value === 'phone'
   return <><Head title={title} meta={phone ? undefined : meta}>{phone ? undefined : children}</Head>{phone && <div class="under-head"><p class="meta">{meta}</p><div class="head-does">{children}</div></div>}</>
 }
-function Sort<T extends string>({ value, options, onPick }: { value: T; options: [T, string][]; onPick: (v: T) => void }) {
-  return <label class="sort"><span class="hidden">Sort by</span><select value={value} onChange={(e) => onPick(e.currentTarget.value as T)}>{options.map(([v, name]) => <option key={v} value={v}>{name}</option>)}</select><Icon name="down" /></label>
+function Sort<T extends string>({ value, options, onPick, name: says = 'Sort by' }: { name?: string; value: T; options: [T, string][]; onPick: (v: T) => void }) {
+  return <label class="sort"><span class="hidden">{says}</span><select value={value} onChange={(e) => onPick(e.currentTarget.value as T)}>{options.map(([v, name]) => <option key={v} value={v}>{name}</option>)}</select><Icon name="down" /></label>
 }
 /** Letters to jump to, for lists that are sorted by name. */
 function Letters({ names, row }: { names: readonly string[]; row: () => number }) {
@@ -313,10 +325,11 @@ const songSort = signal<SongSort>('title')
 export function Songs() {
   const lib = M.library.value, sort = songSort.value
   const songs = useMemo(() => (sort === 'title' ? lib.songs : sort === 'artist' ? lib.albums.flatMap((a) => a.songs) : newest(lib.albums).flatMap((a) => a.songs)), [lib, sort])
-  const rows = useMemo(() => toRows(songs), [songs]), names = useMemo(() => (sort === 'new' ? [] : songs.map((s) => (sort === 'title' ? s.title : lib.album(s.albumId)?.artist ?? s.artist))), [songs])
+  const { rows, words, line } = useList(songs, 'Songs', true), shown = rows.map((r) => r.song), names = useMemo(() => (words || sort === 'new' ? [] : songs.map((s) => (sort === 'title' ? s.title : lib.album(s.albumId)?.artist ?? s.artist))), [songs, !words])
   return <><Scroll class={names.length >= 60 ? 'pad lettered' : 'pad'}>
-    <LibraryHead title="Songs" meta={sum(songs)}><Sort value={sort} options={[['title', 'Title'], ['artist', 'Artist'], ['new', 'Newest']]} onPick={(v) => { songSort.value = v }} /><Button icon="shuffle" onClick={() => M.shuffle({ kind: 'songs', id: '', title: 'all songs' }, ids(songs))}>Shuffle</Button></LibraryHead>
-    <SongList rows={rows} label="All songs" albums onOpen={(i) => M.playNow(songs[i]!.id)} />
+    <LibraryHead title="Songs" meta={words ? `${rows.length.toLocaleString('en')} of ${count(songs.length, 'song')}` : sum(songs)}><Sort value={sort} options={[['title', 'Title'], ['artist', 'Artist'], ['new', 'Newest']]} onPick={(v) => { songSort.value = v }} /><Button icon="shuffle" onClick={() => M.shuffle({ kind: 'songs', id: '', title: 'all songs' }, ids(lib.once(shown)))} disabled={!rows.length}>Shuffle</Button></LibraryHead>{line}
+    <SongList rows={rows} label="All songs" albums onOpen={(i) => M.playNow(rows[i]!.song.id)} />
+    {words && <Elsewhere isEmpty={!rows.length} in="Songs" />}
   </Scroll><Letters names={names} row={() => document.querySelector<HTMLElement>('.page .row')?.offsetHeight ?? 54} /></>
 }
 
@@ -325,46 +338,69 @@ const albumSort = signal<AlbumSort>('artist')
 export function Albums() {
   const lib = M.library.value, sort = albumSort.value
   const albums = useMemo(() => (sort === 'artist' ? lib.albums : sort === 'new' ? newest(lib.albums) : [...lib.albums].sort((a, b) => (sort === 'name' ? byName(a.name, b.name) : b.year - a.year))), [lib, sort])
-  return <Scroll class="pad"><LibraryHead title="Albums" meta={count(albums.length, 'album')}><Sort value={sort} options={[['artist', 'Artist'], ['name', 'Title'], ['year', 'Year'], ['new', 'Newest']]} onPick={(v) => { albumSort.value = v }} /></LibraryHead>
-    <div class="tiles">{albums.map((a) => <AlbumTile key={a.id} album={a} />)}</div></Scroll>
+  const words = useFinder().trim(), shown = useMemo(() => (words ? (() => { const hit = new Set(lib.find(words).albums); return albums.filter((a) => hit.has(a)) })() : albums), [albums, words])
+  return <Scroll class="pad"><LibraryHead title="Albums" meta={words ? `${shown.length.toLocaleString('en')} of ${count(albums.length, 'album')}` : count(albums.length, 'album')}><Sort value={sort} options={[['artist', 'Artist'], ['name', 'Title'], ['year', 'Year'], ['new', 'Newest']]} onPick={(v) => { albumSort.value = v }} /></LibraryHead><Finder prompt="Find in Albums" />
+    <div class="tiles">{shown.map((a) => <AlbumTile key={a.id} album={a} />)}</div>{words && <Elsewhere isEmpty={!shown.length} in="Albums" />}</Scroll>
 }
+const showsEveryone = signal(recall('everyArtist', false))
+/** Who has an album, or is on a few songs. The line looks through everybody, whoever the list shows. */
 export function Artists() {
-  const all = M.library.value.artists
-  return <Scroll class="pad"><LibraryHead title="Artists" meta={count(all.length, 'artist')} /><div class="columns people">{all.map((a) => <ArtistLine key={a.id} artist={a} />)}</div></Scroll>
+  const lib = M.library.value, all = lib.artists, words = useFinder().trim(), own = useMemo(() => all.filter(isListed), [all])
+  const hits = useMemo(() => (!words ? [] : all.map((a, i) => ({ a, i, n: fit(a.name, words) })).filter((x) => x.n).sort((x, y) => y.n - x.n || y.a.songs - x.a.songs || x.i - y.i).map((x) => x.a)), [all, words])
+  const shown = words ? hits.filter(isListed) : showsEveryone.value ? all : own, rest = hits.filter((a) => !isListed(a))
+  return <Scroll class="pad"><LibraryHead title="Artists" meta={words ? `${hits.length.toLocaleString('en')} of ${count(all.length, 'artist')}` : count(shown.length, 'artist')}>{own.length < all.length && <Sort value={showsEveryone.value ? 'all' : 'own'} options={[['own', 'With records'], ['all', 'Everyone']]} onPick={(v) => { showsEveryone.value = v === 'all'; remember('everyArtist', v === 'all') }} name="Show" />}</LibraryHead><Finder prompt="Find in Artists" />
+    <div class="columns">{shown.map((a) => <ArtistLine key={a.id} artist={a} />)}</div>
+    {rest.length > 0 && <section class="shelf"><h2>Everyone else</h2><div class="columns">{rest.map((a) => <ArtistLine key={a.id} artist={a} />)}</div></section>}
+    {words && <Elsewhere isEmpty={!hits.length} in="Artists" />}</Scroll>
 }
-const ArtistLine = ({ artist: a }: { artist: Artist }) => <a class="person" href={href('artist', a.id)}><Cover id={a.albums.at(-1)?.cover ?? ''} name={a.name} /><span class="names"><span class="title"><span>{a.name}</span></span><span class="artist">{count(a.albums.length, 'album')}</span></span></a>
+const albumArtists = (a: Album): Item[] => { const p = peopleOf(a), id = a.artistId || a.artist; return [p.length > 1 ? { label: 'Go to artist', line: true, items: p.map((x) => ({ label: x.name, act: () => open('artist', x.id) })) } : { label: 'Go to artist', line: true, act: () => open('artist', p[0]?.id || id) }] }
 
 export function AlbumPage({ id }: { id: string }) {
   const a = M.library.value.album(id), rows = useMemo(() => toRows(a?.songs ?? []), [a])
   if (!a) return M.state.value === 'ready' ? <Scroll class="pad"><Head title="This album isn't in your library" /></Scroll> : null
   const source = M.albumSource(a), all = ids(a.songs)
   return <Scroll>
-    <SleeveHead title={a.name} by={<a href={href('artist', a.artistId || a.artist)}>{a.artist}</a>} meta={[a.year || '', sum(a.songs)].filter(Boolean).join(' · ')} cover={a.cover} art={<Cover id={a.cover} name={a.name} size={480} eager />}
-      more={(e) => showMenu(a.name, [{ label: 'Play next', act: () => M.playNext(all) }, { label: 'Add to queue', act: () => M.addToQueue(all) }, listsItem(all), { label: 'Go to artist', line: true, act: () => open('artist', a.artistId || a.artist) }], e)}>
+    <SleeveHead title={a.name} by={credit(a.artist, peopleOf(a)).map((p, i) => (p.id ? <a key={i} href={href('artist', p.id)}>{p.text}</a> : p.text))} meta={[a.year || '', sum(a.songs)].filter(Boolean).join(' · ')} cover={a.cover} art={<Cover id={a.cover} name={a.name} size={480} eager />}
+      more={(e) => showMenu(a.name, [{ label: 'Play next', act: () => M.playNext(all) }, { label: 'Add to queue', act: () => M.addToQueue(all) }, listsItem(all), ...albumArtists(a)], e)}>
       <PlayButtons empty={!all.length} plays={M.plays(source)} play={() => M.playOrPause(source, all)} mix={() => M.shuffle(source, all)} />
     </SleeveHead>
-    <div class="body"><SongList rows={rows} label={`Songs on ${a.name}`} numbers="track" covers={false} hideArtist={a.artist} onOpen={(i) => M.put(source, all, i)} /></div>
+    <div class="body"><SongList rows={rows} label={`Songs on ${a.name}`} numbers="track" covers={false} besides={peopleOf(a).map((p) => p.id)} onOpen={(i) => M.put(source, all, i)} /></div>
   </Scroll>
 }
+const Part = ({ title, n, children }: { title: string; n?: number; children: ComponentChildren }) => <section class="shelf"><h2>{title}{n !== undefined && <small>{n.toLocaleString('en')}</small>}</h2>{children}</section>
+/** Everything somebody is on: their own albums, songs on those of others, and what they only produced. Each song once. */
 export function ArtistPage({ id }: { id: string }) {
-  const a = M.library.value.artist(id), songs = useMemo(() => a?.albums.flatMap((x) => x.songs) ?? [], [a]), rows = useMemo(() => toRows(songs), [songs])
+  const lib = M.library.value, a = lib.artist(id), s = useMemo(() => (a ? lib.shelves(a) : { albums: [], own: [], elsewhere: [], made: [] }), [a]), besides = useMemo(() => [id], [id])
+  const made = !s.own.length && !s.elsewhere.length, songs = made ? s.made : [...s.own, ...s.elsewhere], own = useMemo(() => toRows(s.own), [s]), elsewhere = useMemo(() => toRows(s.elsewhere), [s]), produced = useMemo(() => toRows(s.made), [s])
   if (!a) return M.state.value === 'ready' ? <Scroll class="pad"><Head title="This artist isn't in your library" /></Scroll> : null
-  const source = { kind: 'artist', id: a.id, title: a.name } as const
-  return <Scroll class="pad"><Head title={a.name} meta={`${count(a.albums.length, 'album')} · ${sum(songs)}`}><PlayButtons empty={!songs.length} plays={M.plays(source)} play={() => M.playOrPause(source, ids(songs))} mix={() => M.shuffle(source, ids(songs))} /><IconButton icon="more" label={`Suggest ${a.name} more or less`} onClick={(e) => showMenu('Suggest', steerItems([], a), e)} /></Head>
-    <div class="tiles">{a.albums.map((x) => <AlbumTile key={x.id} album={x} year />)}</div>
-    <section class="shelf"><h2>Songs</h2><SongList rows={rows} label={`Songs by ${a.name}`} albums hideArtist={a.name} onOpen={(i) => M.put(source, ids(songs), i)} /></section></Scroll>
+  const source = { kind: 'artist', id: a.id, title: a.name } as const, all = ids(songs)
+  return <Scroll class="pad"><Head title={a.name} meta={[made && 'Produced', s.albums.length && count(s.albums.length, 'album'), sum(songs)].filter(Boolean).join(' · ')}><PlayButtons empty={!songs.length} plays={M.plays(source)} play={() => M.playOrPause(source, all)} mix={() => M.shuffle(source, all)} /><IconButton icon="more" label={`Suggest ${a.name} more or less`} onClick={(e) => showMenu('Suggest', steerItems([], a), e)} /></Head>
+    <Companions artist={a} />
+    {s.albums.length > 0 && <Part title="Albums" n={s.albums.length}><div class="tiles">{s.albums.map((x) => <AlbumTile key={x.id} album={x} year />)}</div></Part>}
+    {own.length > 0 && <Part title="Songs" n={own.length}><SongList rows={own} label={`Songs by ${a.name}`} albums besides={besides} onOpen={(i) => M.put(source, all, i)} /></Part>}
+    {elsewhere.length > 0 && <Part title={s.albums.length ? 'On other records' : 'Songs'} n={elsewhere.length}><SongList rows={elsewhere} label={`${a.name} on other records`} albums besides={besides} onOpen={(i) => M.put(source, all, own.length + i)} /></Part>}
+    {produced.length > 0 && <Part title={made ? 'Songs' : 'Produced for others'} n={produced.length}><SongList rows={produced} label={`Produced by ${a.name}`} albums onOpen={(i) => M.put(source, ids(s.made), i)} /></Part>}</Scroll>
+}
+/** Every song two or more artists are on together. */
+export function TogetherPage({ id }: { id: string }) {
+  const lib = M.library.value, people = useMemo(() => id.split(',').flatMap((x) => lib.artist(x) ?? []), [lib, id]), besides = useMemo(() => people.map((p) => p.id), [people]), songs = useMemo(() => lib.together(besides), [besides]), rows = useMemo(() => toRows(songs), [songs])
+  const more = useMemo(() => { const n = new Map<string, number>(); for (const s of songs) for (const p of peopleOf(s)) if (!besides.includes(p.id)) n.set(p.id, (n.get(p.id) ?? 0) + 1); return [...n].flatMap(([x, n]) => { const artist = lib.artist(x); return artist && n > 1 ? [{ artist, n }] : [] }).sort((a, b) => b.n - a.n || byName(a.artist.name, b.artist.name)) }, [songs])
+  if (!songs.length) return M.state.value === 'ready' ? <Scroll class="pad"><Head title="Nothing together" meta="There's no song in your library with all of them on it." /></Scroll> : null
+  const source = togetherSource(people), all = ids(songs), title = names(people.map((p) => p.name))
+  return <Scroll class="pad"><div class="together"><Portraits artists={people} size={480} /><Head title={title} meta={`${count(songs.length, 'song')} together · ${length(songs.reduce((n, s) => n + s.seconds, 0))}`}><PlayButtons empty={false} plays={M.plays(source)} play={() => M.playOrPause(source, all)} mix={() => M.shuffle(source, all)} /><IconButton icon="more" label={`More for ${title}`} onClick={(e) => showMenu(title, [{ label: 'Play next', act: () => M.playNext(all) }, { label: 'Add to queue', act: () => M.addToQueue(all) }, listsItem(all)], e)} /></Head></div>
+    <SongList rows={rows} label={`Songs by ${title}`} albums besides={besides} onOpen={(i) => M.put(source, all, i)} />
+    <Part title="Each alone"><div class="columns">{people.map((a) => <ArtistLine key={a.id} artist={a} />)}</div></Part>
+    {more.length > 0 && <Part title={people.length === 2 ? 'With a third' : 'With one more'}><div class="columns">{more.map(({ artist, n }) => <ArtistLine key={artist.id} artist={artist} says={`${count(n, 'song')} with ${people.length === 2 ? 'both' : 'all of them'}`} to={href('together', [...besides, artist.id].join(','))} />)}</div></Part>}</Scroll>
 }
 
 // MARK: search
 
 export function Search() {
-  const q = searchText.value, all = useMemo(() => M.library.value.find(q), [q, M.library.value]), few = shape.value === 'phone' ? 6 : 12
-  const cards = [...all.artists.slice(0, few / 2).map((a) => ({ key: a.id, to: href('artist', a.id), name: a.name, sub: 'Artist', cover: a.albums.at(-1)?.cover ?? '' })), ...all.albums.slice(0, few).map((a) => ({ key: a.id, to: href('album', a.id), name: a.name, sub: `Album · ${a.artist}`, cover: a.cover }))]
-  return <div class="writing searching"><div class="pad search-top"><Head title="Search" /><Line prompt="Songs, albums, artists" search />
-    {isSearching.value && cards.length > 0 && <nav class="cards" aria-label="Artists and albums">{cards.map((c) => <a key={c.key} href={c.to}><Cover id={c.cover} name={c.name} /><span class="names"><span class="title"><span>{c.name}</span></span><span class="artist">{c.sub}</span></span></a>)}</nav>}</div>
-    <Scroll class="pad" id="search">
-      {isSearching.value ? (found.value.length || !cards.length ? <Results /> : null)
-        : <><Note>{shape.value === 'phone' ? 'A tap plays a song, and your queue goes on afterwards.' : <>Return plays a song, and your queue goes on afterwards. {keyName.mod}Return plays it next, {keyName.shift}Return adds it to the queue.</>}</Note>
+  return <div class="writing searching"><div class="pad search-top"><Head title="Search" /><Line prompt="Songs, artists, albums, playlists" search /></div>
+    <Scroll class="pad" id="search" byKeys={isSearching.value}>
+      {isSearching.value ? <Hits />
+        : <><Note>{shape.value === 'phone' ? 'A tap plays a song, and your queue goes on afterwards. Everything else opens.' : <>Return plays a song, and your queue goes on afterwards. {keyName.mod}Return plays it next, {keyName.shift}Return adds it to the queue. Artists, albums and playlists open.</>}</Note>
+          <Lately />
           {M.songsLately.value.length > 0 && <Shelf title="Songs you played lately"><div class="columns">{M.songsLately.value.slice(0, 12).flatMap((id) => { const s = M.library.value.song(id); return s ? [<SmallSong key={id} song={s} />] : [] })}</div></Shelf>}</>}
     </Scroll></div>
 }

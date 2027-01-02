@@ -1,9 +1,9 @@
 // Where somebody is. The address says it, so the browser's back button works.
 import { computed, signal } from '@preact/signals'
 
-export type Page = 'home' | 'search' | 'playlists' | 'playlist' | 'new' | 'describe' | 'songs' | 'albums' | 'album' | 'artists' | 'artist' | 'favorites' | 'library' | 'queue' | 'settings'
+export type Page = 'home' | 'search' | 'playlists' | 'playlist' | 'new' | 'describe' | 'songs' | 'albums' | 'album' | 'artists' | 'artist' | 'together' | 'favorites' | 'library' | 'queue' | 'settings'
 export interface At { page: Page; id: string }
-const pages: Page[] = ['home', 'search', 'playlists', 'playlist', 'new', 'describe', 'songs', 'albums', 'album', 'artists', 'artist', 'favorites', 'library', 'queue', 'settings']
+const pages: Page[] = ['home', 'search', 'playlists', 'playlist', 'new', 'describe', 'songs', 'albums', 'album', 'artists', 'artist', 'together', 'favorites', 'library', 'queue', 'settings']
 
 const read = (): At | 'playing' => {
   const [page, id] = location.hash.replace(/^#\/?/, '').split('/')
