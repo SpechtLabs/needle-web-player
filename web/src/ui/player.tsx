@@ -4,9 +4,10 @@ import * as M from '../model.ts'
 import { closePlayer, open, openPlayer } from '../route.ts'
 import { count } from '../say.ts'
 import { soundLine, soundSteps } from '../sound.ts'
+import { isAway, pull, putAway } from './bar.ts'
 import { DeviceButton, Elsewhere, iconOf } from './devices.tsx'
 import { Icon } from './icons.tsx'
-import { groundOf, isTouch } from './look.ts'
+import { groundOf, isTouch, shape } from './look.ts'
 import { listsItem, showMenu, songItems } from './menu.tsx'
 import { QueueLists } from './pages.tsx'
 import { Cover, Heart, IconButton, Modes, SeekBar, Transport, Volume } from './parts.tsx'
@@ -82,20 +83,29 @@ export function Column({ alone, children }: { alone?: boolean; children?: Compon
 /** The same as a bar, for windows with two columns. On a high one, such as an upright tablet, the next songs stand beside it. */
 export function Dock() {
   const s = M.song.value, a = album(), g = groundOf(a?.cover ?? '')
-  if (!s) return <Elsewhere />
+  if (!s || isAway.value) return <Elsewhere />
   const q = M.queue.value, coming = [...q.added.slice(0, 4), ...q.rest.slice(0, 4)].slice(0, 4).flatMap((e) => { const x = M.library.value.song(e.song); return x ? [{ key: e.key, song: x }] : [] })
-  return <div class="docked"><Elsewhere /><section class={`dock ${g.class}`} style={g.style} aria-label="Now playing">
+  return <div class="docked"><Elsewhere /><section class={`dock ${g.class}`} style={g.style} aria-label="Now playing" onContextMenu={barMenu(s.title)} onPointerDown={(e) => { if ((e.target as Element).closest('.dock-art, .names')) pull(e, e.currentTarget) }}>
     <button type="button" class="dock-art" aria-label="Open now playing" title="Now playing (P)" onClick={openPlayer}><Cover id={a?.cover ?? ''} name={a?.name} size={480} eager /></button>
     <div class="dock-main"><div class="dock-title"><div class="names"><span class="title big-title">{s.title}</span><span class="artist">{s.artist}</span></div><DeviceButton quiet /></div><SeekBar /><div class="dock-does"><Transport /><Heart key={s.id} id={s.id} /></div></div>
     <div class="dock-next"><a href="#/queue">Up next<span>{q.added.length ? count(q.added.length, 'song') + ' queued' : ''}</span><Icon name="right" /></a>{coming.map((e) => <button key={e.key} type="button" onClick={() => M.jump(e.key)}><Cover id={M.library.value.coverOf(e.song)} /><span class="names"><span class="title"><span>{e.song.title}</span></span><span class="artist">{e.song.artist}</span></span></button>)}</div>
     <IconButton icon="queue" label="Queue" class="dock-queue" onClick={() => open('queue')} />
   </section></div>
 }
+/** For a mouse and for a long press. While something plays, the browser's own menu comes. */
+const barMenu = (title: string) => (e: MouseEvent) => { if (!M.player.playing.peek()) showMenu(title, [{ label: 'Put away', act: putAway }], e) }
+/** On Home, what was put away: where it was, one tap from going on. */
+export function PutAway() {
+  const s = M.song.value, f = M.far.value
+  if (!s || !isAway.value || shape.value === 'wide') return null
+  return <section class="put-away" aria-label="Paused"><button type="button" class="mini-song" onClick={openPlayer}><Cover id={album()?.cover ?? ''} name={album()?.name} /><span class="names"><span class="title"><span>{s.title}</span></span><span class="artist">Paused · {f ? f.name : s.artist}</span></span><span class="hidden">Open now playing</span></button>
+    <IconButton icon="play" label="Go on" onClick={M.toggle} /></section>
+}
 export function Mini() {
   const s = M.song.value, a = album(), g = groundOf(a?.cover ?? '')
   const f = M.far.value
-  if (!s) return <Elsewhere />
-  return <><Elsewhere /><section class={`mini ${g.class}`} style={{ ...g.style, '--p': `${s.seconds ? Math.min(100, (M.player.time.value / s.seconds) * 100) : 0}%` }} aria-label="Now playing">
+  if (!s || isAway.value) return <Elsewhere />
+  return <><Elsewhere /><section class={`mini ${g.class}`} style={{ ...g.style, '--p': `${s.seconds ? Math.min(100, (M.player.time.value / s.seconds) * 100) : 0}%` }} aria-label="Now playing" onContextMenu={barMenu(s.title)} onPointerDown={(e) => pull(e, e.currentTarget)}>
     <button type="button" class="mini-song" onClick={openPlayer}><Cover id={a?.cover ?? ''} name={a?.name} /><span class="names"><span class="title"><span>{s.title}</span></span><span class="artist">{f ? <><Icon name={iconOf(f.kind)} />{f.name}</> : s.artist}</span></span><span class="hidden">Open now playing</span></button>
     <IconButton icon={M.player.playing.value ? 'pause' : 'play'} label={M.player.playing.value ? 'Pause' : 'Play'} onClick={M.toggle} />
     <IconButton icon="next" label="Next song" onClick={M.skip} />
