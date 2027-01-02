@@ -8,7 +8,7 @@
     "node": ">=24.24.0"
   },
   "dependencies": {
-    "@fontsource/archivo-narrow": "6.0.1",
+    "@fontsource/archivo-narrow": "6.0.2",
     "@preact/signals": "2.12.0",
     "preact": "11.3.0"
   },
