@@ -21,7 +21,21 @@ export function putAway() {
 }
 
 let seen: Element | null = null, last = 0, way = 0, still = 0
-export function fold(on: boolean) { if (isFolded.peek() === on) return; isFolded.value = on; way = 0; still = performance.now() + 350 }
+export function fold(on: boolean) {
+  if (isFolded.peek() === on) return
+  const from = document.querySelector('.mini')?.getBoundingClientRect()
+  isFolded.value = on; way = 0; still = performance.now() + 350
+  if (from) requestAnimationFrame(() => glide(from, on))
+}
+/** From where the bar was to where it is. Going down it gets narrow first, going up it gets wide last, so it stays off the buttons. */
+function glide(from: DOMRect, down: boolean) {
+  const el = document.querySelector<HTMLElement>('.mini'); if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const to = el.getBoundingClientRect(), easing = 'cubic-bezier(.3, .8, .3, 1)'
+  el.animate([{ transform: `translateY(${from.bottom - to.bottom}px)`, height: `${from.height}px` }, { transform: 'none', height: `${to.height}px` }], { duration: down ? 320 : 240, easing })
+  el.animate([{ marginLeft: `${from.left - to.left}px`, marginRight: `${to.right - from.right}px` }, { marginLeft: '0', marginRight: '0' }], { duration: down ? 220 : 320, easing })
+  // The names of the tabs come when the bar has left their place.
+  if (!down) document.querySelector('.tabs')?.animate([{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1 }], 300)
+}
 /** A page scrolled. Folding makes it higher, which moves a page at its end by itself, so that doesn't count. */
 export function follow(e: Event) {
   const el = e.target as HTMLElement
