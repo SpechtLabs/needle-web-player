@@ -19,6 +19,7 @@ import { Note, SongList, type Row } from './list.tsx'
 import { groundOf, isMac, isTouch, keyName, shape } from './look.ts'
 import { listsItem, showMenu, songItems, steerItems, type Item } from './menu.tsx'
 import { Button, Cover, coversOf, IconButton, Mosaic, PlayButtons } from './parts.tsx'
+import { PutAway } from './player.tsx'
 import { Face, NewSongs, openLeave, openShare, sharedLine } from './share.tsx'
 import { beginList, forNew, found, isSearching, isTyping, searchText, wantLine } from './typing.ts'
 
@@ -72,6 +73,7 @@ export function Home() {
   const tiles = heard.flatMap((id) => { const l = M.list(id), a = lib.album(id); return l ? [<ListTile key={id} list={l} sub="Playlist" />] : a ? [<AlbumTile key={id} album={a} />] : [] })
   return <Scroll class="pad">
     <Head title="Home">{phone && settingsButton()}</Head>
+    <PutAway />
     <UnsavedCard />
     {top ? <Hero label={top.id === last ? 'Last played' : 'Start here'} title={top.name} songs={top.songs} source={M.listSource(top)} />
       : <section class="first"><h2 class="big">Make your first playlist</h2><p>Give it a name, then type the songs you want in it.</p><div class="buttons"><Button main icon="plus" onClick={() => beginList()}>New playlist</Button><Button icon="shuffle" onClick={() => M.shuffle({ kind: 'songs', id: '', title: 'all songs' }, ids(lib.songs))}>Shuffle all</Button>{canCompose.value && <Button icon="write" onClick={() => openDescribe()}>Describe one</Button>}</div></section>}

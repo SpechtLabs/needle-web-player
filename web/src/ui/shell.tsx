@@ -5,6 +5,7 @@ import { at, href, open, openPlayer, pageKey, showsPlayer, type Page } from '../
 import { count } from '../say.ts'
 import { signIn } from '../api.ts'
 import { isStraight } from '../rest.ts'
+import { fold, follow, isAway, isFolded } from './bar.ts'
 import { Describe, Kept, showsUnsaved, SideDescribe, SideDrafts } from './describe.tsx'
 import { DragLayer, zone } from './drag.tsx'
 import { Bars, Icon, type IconName } from './icons.tsx'
@@ -71,7 +72,9 @@ function Tabs() {
   const p = at.value.page, root = p === 'home' || p === 'search' || p === 'playlists' || p === 'library' ? p : p === 'songs' || p === 'albums' || p === 'artists' ? 'library' : p === 'describe' || p === 'new' ? 'playlists' : null, tab = root ?? lastTab
   useEffect(() => { lastTab = tab })
   const tabs: [string, Page, string, IconName][] = [['home', 'home', 'Home', 'home'], ['playlists', 'playlists', 'Playlists', 'lists'], ['library', 'library', 'Library', 'library'], ['search', 'search', 'Search', 'search']]
-  return <nav class="tabs" aria-label="Places">{tabs.map(([k, to, name, icon]) => <a key={k} href={href(to)} aria-current={tab === k ? 'page' : undefined}><Icon name={icon} /><span>{name}</span>{k === 'playlists' && unsaved.value.length > 0 && <i class="dot"><span class="hidden">{unsaved.value.length} not saved</span></i>}</a>)}</nav>
+  // Folded, the one somebody is in stays on the left and opens the others again. Search always has its place on the right.
+  const left = tab === 'search' ? 'home' : tab
+  return <nav class="tabs" aria-label="Places">{tabs.map(([k, to, name, icon]) => <a key={k} href={href(to)} aria-current={tab === k ? 'page' : undefined} aria-expanded={isFolded.value && left === k ? false : undefined} class={left === k ? 'left' : undefined} onClick={(e) => { if (isFolded.value && left === k) { e.preventDefault(); fold(false) } }}><Icon name={icon} /><span>{name}</span>{k === 'playlists' && unsaved.value.length > 0 && <i class="dot"><span class="hidden">{unsaved.value.length} not saved</span></i>}</a>)}</nav>
 }
 /** What just happened, where no line is there to say it. The hidden copy is for screen readers and always there. */
 function Says() {
@@ -87,12 +90,12 @@ export function App() {
   if (s === 'starting') return null
   if (s === 'signedOut') return isStraight() ? <Stranger /> : <SignIn />
   if (s === 'reading') return <div class="reading"><h1>Reading your library</h1><p role="status">{M.isOffline.value ? "Navidrome doesn't answer. Trying again in a few seconds." : M.progress.value ? count(M.progress.value, 'song') : 'One moment.'}</p></div>
-  const typing = isTouch.value && sh !== 'wide' && isTyping.value, covered = showsPlayer.value
+  const typing = isTouch.value && sh !== 'wide' && isTyping.value, covered = showsPlayer.value, bar = sh === 'phone' && !!M.song.value && !isAway.value, folded = bar && isFolded.value
   return <>
-    <div class={`app ${sh}${typing ? ' typing' : ''}`} inert={covered}>
+    <div class={`app ${sh}${typing ? ' typing' : ''}${folded ? ' folded' : ''}${sh === 'phone' && !bar ? ' bare' : ''}`} inert={covered}>
       <button type="button" class="skip" onClick={() => page.current?.focus()}>Skip to the page</button>
       {sh !== 'phone' && <Sidebar />}
-      <main class="page" ref={page} tabIndex={-1} key={pageKey.value}><Current /></main>
+      <main class="page" ref={page} tabIndex={-1} key={pageKey.value} onScrollCapture={follow}><Current /></main>
       {sh === 'wide' && <aside class="column"><Column alone={at.value.page === 'queue' && !hitsBeside()}>{hitsBeside() ? <div class="scroll beside"><Results /></div> : undefined}</Column></aside>}
       {sh === 'mid' && !typing && <Dock />}
       {sh === 'phone' && !(typing || isTyping.value) && <div class="thumb"><Mini /><Tabs /></div>}

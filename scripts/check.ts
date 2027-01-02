@@ -386,6 +386,26 @@ check('a wide cover shows its middle, sharp and square', async () => {
   await p.context().close()
 })
 
+check('the bar makes room and can be put away', async () => {
+  const p = await open('phone', '/playlist/pl-1'), mini = p.locator('.mini'), box = async () => (await mini.boundingBox())!, scroll = (y: number) => p.evaluate(async (to) => { const el = document.querySelector('.scroll')!, from = el.scrollTop; for (let i = 1; i <= 8; i++) { el.scrollTop = from + ((to - from) * i) / 8; await new Promise((r) => setTimeout(r, 60)) } }, y)
+  await p.getByRole('button', { name: 'Play', exact: true }).first().click(); await mini.waitFor(); const wide = (await box()).width
+  await scroll(600); await until('folded', async () => (await box()).width < wide - 80); await p.waitForTimeout(350)
+  const left = (await p.locator('.tabs a.left').boundingBox())!, right = (await p.locator('.tabs a').last().boundingBox())!, b = await box()
+  assert.ok(left.x + left.width <= b.x && b.x + b.width <= right.x && Math.abs(left.y - b.y) < 3, 'one row')
+  // At the end it neither covers the last song nor flickers.
+  await scroll(99999); await p.waitForTimeout(500); assert.equal(await p.locator('.app.folded').count(), 1)
+  assert.ok(await p.evaluate(() => { const r = [...document.querySelectorAll('.body .row')].at(-1)!.getBoundingClientRect(); return r.bottom <= document.querySelector('.mini')!.getBoundingClientRect().top }), 'the last song is covered')
+  await p.locator('.tabs a.left').click(); await until('open again', async () => (await box()).width === wide); assert.ok(p.url().includes('playlist/pl-1'), 'it only opens the tabs')
+  await scroll(400); await until('open on the way up', async () => (await box()).width === wide)
+  const pull = async () => { await p.waitForTimeout(350); const m = await box(), x = m.x + 90, y = m.y + 20; await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x, y + 40, { steps: 4 }); await p.mouse.move(x, y + 90, { steps: 4 }); await p.mouse.up() }
+  await pull(); await p.locator('.line-says', { hasText: 'It stays while music plays' }).waitFor(); assert.ok(await mini.isVisible())
+  await mini.getByRole('button', { name: 'Pause' }).click(); const was = await queue(p)
+  await pull(); await mini.waitFor({ state: 'detached' }); assert.equal(await p.locator('.player').count(), 0, 'it opened the player'); await p.getByRole('button', { name: 'Undo' }).click(); await mini.waitFor()
+  await pull(); await mini.waitFor({ state: 'detached' }); await p.reload(); await p.locator('.tabs').waitFor(); assert.equal(await mini.count(), 0, 'it stays away')
+  assert.deepEqual(await queue(p), was, 'the queue changed'); await go(p, '/'); await p.locator('.put-away').getByRole('button', { name: 'Go on' }).click(); await mini.waitFor(); assert.equal(await p.locator('.put-away').count(), 0)
+  await p.context().close()
+})
+
 check('a touch adds, a long press drags, and a swipe scrolls', async () => {
   const p = await open('phone', '/playlist/pl-2')
   await p.locator('.line input').tap(); await p.keyboard.type('dynamo'); await p.locator('.hits .chip').first().tap()
