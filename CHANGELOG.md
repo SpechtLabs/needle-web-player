@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.19](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.18...v0.1.19) (2027-01-02)
+
+
+### Bug Fixes
+
+* let the bar glide between the tabs, both ways ([#50](https://github.com/SpechtLabs/needle-web-player/issues/50)) ([6a3288b](https://github.com/SpechtLabs/needle-web-player/commit/6a3288ba3ba8d1f4a7970f8228177874c0cf7341))
+
 ## [0.1.18](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.17...v0.1.18) (2027-01-02)
 
 
