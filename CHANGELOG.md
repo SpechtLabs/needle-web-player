@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.20](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.19...v0.1.20) (2027-01-02)
+
+
+### Features
+
+* find artists, albums and playlists, and let every list be searched ([#52](https://github.com/SpechtLabs/needle-web-player/issues/52)) ([f679b04](https://github.com/SpechtLabs/needle-web-player/commit/f679b0467cf18922d2ab5b4d8f26c4a9722764dc))
+
 ## [0.1.19](https://github.com/SpechtLabs/needle-web-player/compare/v0.1.18...v0.1.19) (2027-01-02)
 
 
